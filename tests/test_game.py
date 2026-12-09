@@ -67,6 +67,11 @@ class AchievementEmbedTests(unittest.TestCase):
         os.chdir(self.temp_directory.name)
         with open("emoji.json", "w") as f:
             f.write("{}")
+        from src import achievements as module
+        if hasattr(module, "EMOJI_FILE"):
+            patcher = mock.patch.object(module, "EMOJI_FILE", os.path.join(self.temp_directory.name, "emoji.json"))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         os.chdir(self.previous_cwd)

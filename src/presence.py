@@ -7,6 +7,7 @@ from services.api import get_user_recently_played_games
 from services.ra_client import RetroAchievementsClient
 from utils.achievement import CONSOLE_NAME_MAP
 from utils.custom_logger import logger
+from utils.paths import GAMES_FILE
 
 try:
     from config.config import PRESENCE_ACTIVE_WINDOW_DAYS
@@ -23,7 +24,7 @@ LAST_PLAYED_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 def load_presence_cache():
     try:
-        with open('games.json', 'r') as f:
+        with open(GAMES_FILE, 'r') as f:
             cache = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         logger.warning("games.json not found or corrupted, starting fresh.")
@@ -58,7 +59,7 @@ def load_presence_cache():
 
 
 def save_presence_cache(cache):
-    with open('games.json', 'w') as f:
+    with open(GAMES_FILE, 'w') as f:
         json.dump(cache, f, indent=4)
 
 

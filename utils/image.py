@@ -8,6 +8,7 @@ import requests
 from sklearn.cluster import KMeans
 
 from utils.custom_logger import logger
+from utils.paths import IMAGE_CACHE_FILE
 
 try:
     from config.config import EMBED_IMAGE_TIMEOUT_SECONDS
@@ -18,7 +19,7 @@ except ImportError:
 DEFAULT_DISCORD_COLOR = 0x5865F2
 
 
-def cache_color(image_url, cache_file="image_cache.json", num_clusters=3):
+def cache_color(image_url, cache_file=IMAGE_CACHE_FILE, num_clusters=3):
     """Return a cached image color, or a safe default when an image cannot load."""
     cached_data = _load_cache(cache_file)
     if image_url in cached_data:
@@ -54,7 +55,7 @@ def cache_color(image_url, cache_file="image_cache.json", num_clusters=3):
     return color
 
 
-def get_discord_color(image_url, cache_file="image_cache.json", num_clusters=3):
+def get_discord_color(image_url, cache_file=IMAGE_CACHE_FILE, num_clusters=3):
     return cache_color(image_url, cache_file, num_clusters)
 
 

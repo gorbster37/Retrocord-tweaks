@@ -5,9 +5,11 @@ import json
 from pathlib import Path
 from typing import Optional
 
+from utils.paths import API_CACHE_FILE
+
 
 class ApiCache:
-    def __init__(self, path: str = "data/api_cache.json", distribution_ttl_hours: int = 24) -> None:
+    def __init__(self, path=API_CACHE_FILE, distribution_ttl_hours: int = 24) -> None:
         self.path = Path(path)
         self.distribution_ttl = timedelta(hours=distribution_ttl_hours)
         self._data: Optional[dict] = None
