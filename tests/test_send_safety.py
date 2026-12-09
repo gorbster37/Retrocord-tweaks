@@ -10,6 +10,17 @@ from services.game import Game
 from services.progress import Progress
 
 
+def preload_empty_emoji(test):
+    """Newer code loads emoji.json once via utils.emoji; give it an empty mapping."""
+    try:
+        import utils.emoji
+    except ImportError:
+        return
+    patcher = mock.patch.object(utils.emoji, "_mappings", {})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class FakeChannel:
     """Records sent embeds. Fails the first `failures` sends."""
 
@@ -64,6 +75,7 @@ class ProcessAchievementsSendTests(unittest.IsolatedAsyncioTestCase):
         os.chdir(self.temp.name)
         with open("emoji.json", "w") as f:
             f.write("{}")
+        preload_empty_emoji(self)
 
     def tearDown(self):
         os.chdir(self.previous_cwd)

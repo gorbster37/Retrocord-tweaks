@@ -1,3 +1,5 @@
+import asyncio
+
 import discord
 
 from services.api import get_achievements_earned_between, get_user_profile
@@ -35,7 +37,10 @@ async def process_daily_overview(
                 max_achievement = find_max_achievement(achievements)
                 fav_game_details = favorite_game(achievements)
                 logger.info(f"{user} has earned {achievement_count} achievements today, totaling {daily_hardcore_points} Hardcore points, {daily_softcore_points} Softcore points and {daily_retropoints} RetroPoints. Their favorite game is {fav_game_details[0]} with {fav_game_details[1]} achievements.")
-                embed = create_embed(profile, daily_hardcore_points, daily_softcore_points, daily_retropoints, max_achievement, *fav_game_details, achievements)
+                # Off the event loop: the embed color needs an image download.
+                embed = await asyncio.to_thread(
+                    create_embed, profile, daily_hardcore_points, daily_softcore_points, daily_retropoints, max_achievement, *fav_game_details, achievements
+                )
                 all_embeds.append(embed)
         except Exception as e:
             logger.error(f'Error processing user {user}: {e}')

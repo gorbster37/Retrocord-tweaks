@@ -1,5 +1,5 @@
+import asyncio
 import discord
-import json
 from datetime import datetime
 
 from services.achievement_scan import AchievementScanState
@@ -17,7 +17,7 @@ from utils.datetime import ordinal
 from config.config import DISCORD_IMAGE, ACHIEVEMENT_EMBED_STYLE
 
 from utils.custom_logger import logger
-from utils.paths import EMOJI_FILE
+from utils.emoji import console_emoji
 
 async def process_achievements(
     users,
@@ -53,7 +53,7 @@ async def process_achievements(
                 completed_games = []
                 for game_id, achievements in game_achievements.items():
                     game = game_details[game_id]
-                    process_game_achievements(
+                    await process_game_achievements(
                         game, user, achievements, profile, achievement_embeds
                     )
                     if game.is_completed():
@@ -118,10 +118,14 @@ async def get_achievements(user, achievements, client):
     return game_details, game_achievements
 
 
-def process_game_achievements(game, user, achievements, profile, achievement_embeds):
+async def process_game_achievements(game, user, achievements, profile, achievement_embeds):
     achievements.sort(key=lambda x: datetime.strptime(x.date, "%Y-%m-%d %H:%M:%S"))
     for i, achievement in enumerate(achievements):
-        embed = create_achievement_embed(game, user, achievement, profile, i+1, len(achievements))
+        # Building an embed downloads an image for its color: keep that off
+        # the event loop so Discord heartbeats and other tasks keep running.
+        embed = await asyncio.to_thread(
+            create_achievement_embed, game, user, achievement, profile, i+1, len(achievements)
+        )
         key = ("achievement", achievement.achievement_id, achievement.date)
         achievement_embeds.append((datetime.strptime(achievement.date, "%Y-%m-%d %H:%M:%S"), user, key, embed))
 
@@ -151,7 +155,9 @@ async def process_game_mastery(
         None,
     ):
         logger.info(f"{user} has mastered {game.title}! {game.total_achievements} achievements have been earned in {mastery_time}! {highest_unlock} out of {game.total_players_hardcore} players have mastered the game! ({mastery_percentage}%)")
-        mastery_embed = create_mastery_embed(game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage)
+        mastery_embed = await asyncio.to_thread(
+            create_mastery_embed, game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage
+        )
         key = ("mastery", game.id)
         mastery_embeds.append((datetime.strptime(game_progress.highest_award_date, "%Y-%m-%dT%H:%M:%S%z"), user, key, mastery_embed))
         
@@ -176,13 +182,7 @@ def create_achievement_embed_v1(game, user, achievement, profile, current, total
     unlock_percentage = (unlocked_by / game.total_players_hardcore) * 100 if game.total_players_hardcore else 0
     most_common_color = get_discord_color(achievement.game_icon)
 
-    # Load emoji mappings
-    with open(EMOJI_FILE) as f:
-        emoji_mappings = json.load(f)
-    # Get the emoji ID based on console name, with a general emoji if no specific match is found
-    console_name = game.remap_console_name()
-    emoji_id = emoji_mappings.get(console_name.lower())
-    emoji = f"<:{console_name}:{emoji_id}>" if emoji_id else ":video_game:"
+    emoji = console_emoji(game.remap_console_name())
 
     embed = discord.Embed(
         description=(
@@ -223,13 +223,7 @@ def create_achievement_embed_v2(game, user, achievement, profile, current, total
     unlock_percentage = (unlocked_by / game.total_players_hardcore) * 100 if game.total_players_hardcore else 0
     most_common_color = get_discord_color(achievement.game_icon)
 
-    # Load emoji mappings
-    with open(EMOJI_FILE) as f:
-        emoji_mappings = json.load(f)
-    # Get the emoji ID based on console name, with a general emoji if no specific match is found
-    console_name = game.remap_console_name()
-    emoji_id = emoji_mappings.get(console_name.lower())
-    emoji = f"<:{console_name}:{emoji_id}>" if emoji_id else ":video_game:"
+    emoji = console_emoji(game.remap_console_name())
     
     # Check if achievement type is 'Missable'
     achievement_title = (
@@ -261,13 +255,7 @@ def create_achievement_embed_v2(game, user, achievement, profile, current, total
 def create_mastery_embed(game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage):
     most_common_color = get_discord_color(game.image_icon)
     
-    # Load emoji mappings
-    with open(EMOJI_FILE) as f:
-        emoji_mappings = json.load(f)
-    # Get the emoji ID based on console name, with a general emoji if no specific match is found
-    console_name = game.remap_console_name()
-    emoji_id = emoji_mappings.get(console_name.lower())
-    emoji = f"<:{console_name}:{emoji_id}>" if emoji_id else ":video_game:"
+    emoji = console_emoji(game.remap_console_name())
 
     embed = discord.Embed(
         description=(

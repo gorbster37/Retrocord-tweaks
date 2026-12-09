@@ -2,10 +2,8 @@ from io import BytesIO
 import json
 import os
 
-import numpy as np
 from PIL import Image
 import requests
-from sklearn.cluster import KMeans
 
 from utils.custom_logger import logger
 from utils.paths import IMAGE_CACHE_FILE
@@ -18,9 +16,46 @@ except ImportError:
 
 DEFAULT_DISCORD_COLOR = 0x5865F2
 
+# Pixels this close to black are ignored, so dark backgrounds don't win.
+MIN_BRIGHTNESS = 50
+# Badges and icons are small; anything bigger is shrunk to this first.
+MAX_SAMPLE_SIZE = 64
+
+
+def vibrant_color(img, num_colors=3):
+    """
+    Returns the brightest of the image's main colors as an int (0xRRGGBB).
+
+    Groups the non-dark pixels into a few main colors with Pillow's
+    median-cut quantizer, then picks the brightest group, like the previous
+    KMeans approach did, without needing scikit-learn or numpy.
+    """
+    img = img.convert("RGB")
+    img.thumbnail((MAX_SAMPLE_SIZE, MAX_SAMPLE_SIZE))
+    pixels = [
+        pixel
+        for pixel in img.getdata()
+        if sum(channel * channel for channel in pixel) > MIN_BRIGHTNESS * MIN_BRIGHTNESS
+    ]
+    if len(pixels) < num_colors:
+        raise ValueError("Image does not contain enough distinct pixels")
+
+    sample = Image.new("RGB", (len(pixels), 1))
+    sample.putdata(pixels)
+    quantized = sample.quantize(colors=num_colors, method=Image.Quantize.MEDIANCUT)
+    palette = quantized.getpalette()
+    colors = [tuple(palette[index * 3:index * 3 + 3]) for _, index in quantized.getcolors()]
+    red, green, blue = max(colors, key=lambda color: sum(channel * channel for channel in color))
+    return (red << 16) | (green << 8) | blue
+
 
 def cache_color(image_url, cache_file=IMAGE_CACHE_FILE, num_clusters=3):
-    """Return a cached image color, or a safe default when an image cannot load."""
+    """
+    Return a cached image color, or a safe default when an image cannot load.
+
+    This downloads the image, so call it off the event loop
+    (asyncio.to_thread), never directly from async code.
+    """
     cached_data = _load_cache(cache_file)
     if image_url in cached_data:
         return cached_data[image_url]
@@ -28,22 +63,9 @@ def cache_color(image_url, cache_file=IMAGE_CACHE_FILE, num_clusters=3):
     try:
         response = requests.get(image_url, timeout=EMBED_IMAGE_TIMEOUT_SECONDS)
         response.raise_for_status()
-        img = Image.open(BytesIO(response.content)).convert("RGB")
-        img = img.resize((max(1, img.width // 2), max(1, img.height // 2)))
-        pixels = np.array(img).reshape((-1, 3))
-        filtered_pixels = pixels[np.linalg.norm(pixels, axis=1) > 50]
-        if len(filtered_pixels) < num_clusters:
-            raise ValueError("Image does not contain enough distinct pixels")
-
-        kmeans = KMeans(n_clusters=num_clusters, random_state=0)
-        kmeans.fit(filtered_pixels)
-        cluster_centers = kmeans.cluster_centers_
-        vibrant_color = cluster_centers[
-            np.argmax(np.linalg.norm(cluster_centers, axis=1))
-        ]
-        color = int("0x{:02x}{:02x}{:02x}".format(*vibrant_color.astype(int)), 16)
+        color = vibrant_color(Image.open(BytesIO(response.content)), num_clusters)
     except (OSError, ValueError, requests.RequestException) as error:
-        logger.warning("Could not determine Discord color for image: %s", error)
+        logger.warning(f"Could not determine Discord color for image: {error}")
         return DEFAULT_DISCORD_COLOR
 
     cached_data[image_url] = color
@@ -51,7 +73,7 @@ def cache_color(image_url, cache_file=IMAGE_CACHE_FILE, num_clusters=3):
         with open(cache_file, "w", encoding="utf-8") as cache_handle:
             json.dump(cached_data, cache_handle)
     except OSError as error:
-        logger.warning("Could not save image color cache: %s", error)
+        logger.warning(f"Could not save image color cache: {error}")
     return color
 
 
@@ -67,5 +89,5 @@ def _load_cache(cache_file):
             data = json.load(cache_handle)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError, json.JSONDecodeError) as error:
-        logger.warning("Could not read image color cache: %s", error)
+        logger.warning(f"Could not read image color cache: {error}")
         return {}
