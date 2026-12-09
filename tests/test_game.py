@@ -7,6 +7,17 @@ from services.achievement import Achievement
 from services.game import Game
 
 
+def preload_empty_emoji(test):
+    """Newer code loads emoji.json once via utils.emoji; give it an empty mapping."""
+    try:
+        import utils.emoji
+    except ImportError:
+        return
+    patcher = mock.patch.object(utils.emoji, "_mappings", {})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 def game_data(achievements):
     return {
         "ID": 1,
@@ -72,6 +83,7 @@ class AchievementEmbedTests(unittest.TestCase):
             patcher = mock.patch.object(module, "EMOJI_FILE", os.path.join(self.temp_directory.name, "emoji.json"))
             patcher.start()
             self.addCleanup(patcher.stop)
+        preload_empty_emoji(self)
 
     def tearDown(self):
         os.chdir(self.previous_cwd)
