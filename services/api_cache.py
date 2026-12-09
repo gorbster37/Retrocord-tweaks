@@ -1,4 +1,16 @@
-"""Small JSON cache for broadly static RetroAchievements responses."""
+"""Small JSON cache for broadly static RetroAchievements responses.
+
+Currently holds only achievement distributions (mastery rarity), each kept for
+24 hours, in API_CACHE_FILE (api_cache.json in the data folder):
+
+    {"version": 1,
+     "achievement_distribution": {
+         "<game id>": {"fetched_at": "<ISO time, UTC>", "data": {...}}}}
+
+A missing or unreadable file just means an empty cache. Writes go to a .tmp
+file first and then replace the real file, so a crash mid-write can't leave
+it half written. Expired entries are pruned on every write.
+"""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -12,22 +24,24 @@ class ApiCache:
     def __init__(self, path=API_CACHE_FILE, distribution_ttl_hours: int = 24) -> None:
         self.path = Path(path)
         self.distribution_ttl = timedelta(hours=distribution_ttl_hours)
+        # The file's contents, read on first use and kept in memory after that.
         self._data: Optional[dict] = None
 
     def get_distribution(self, game_id: int) -> Optional[dict]:
+        """The cached distribution for a game, or None if missing or expired."""
         data = self._load()
         entry = data["achievement_distribution"].get(str(game_id))
         if not entry:
             return None
-        try:
-            fetched_at = datetime.fromisoformat(entry["fetched_at"])
-        except (KeyError, TypeError, ValueError):
+        fetched_at = self._fetched_at(entry)
+        if fetched_at is None:
             return None
         if datetime.now(timezone.utc) - fetched_at > self.distribution_ttl:
             return None
         return entry.get("data")
 
     def set_distribution(self, game_id: int, distribution: dict) -> None:
+        """Stores a game's distribution, prunes expired entries and saves the file."""
         data = self._load()
         data["achievement_distribution"][str(game_id)] = {
             "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -37,6 +51,7 @@ class ApiCache:
         self._save(data)
 
     def _load(self) -> dict:
+        """Reads the cache file once; anything missing or unexpected starts an empty cache."""
         if self._data is not None:
             return self._data
         try:
@@ -52,21 +67,27 @@ class ApiCache:
         return data
 
     def _prune_distributions(self, data: dict) -> None:
+        """Drops expired entries and entries without a readable fetched_at."""
         now = datetime.now(timezone.utc)
         entries = data["achievement_distribution"]
         expired_keys = []
         for game_id, entry in entries.items():
-            try:
-                fetched_at = datetime.fromisoformat(entry["fetched_at"])
-            except (KeyError, TypeError, ValueError):
-                expired_keys.append(game_id)
-                continue
-            if now - fetched_at > self.distribution_ttl:
+            fetched_at = self._fetched_at(entry)
+            if fetched_at is None or now - fetched_at > self.distribution_ttl:
                 expired_keys.append(game_id)
         for game_id in expired_keys:
             entries.pop(game_id, None)
 
+    @staticmethod
+    def _fetched_at(entry) -> Optional[datetime]:
+        """When an entry was fetched, or None if the entry doesn't say."""
+        try:
+            return datetime.fromisoformat(entry["fetched_at"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
     def _save(self, data: dict) -> None:
+        """Writes the cache atomically (temp file, then replace)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = self.path.with_suffix(f"{self.path.suffix}.tmp")
         with temp_path.open("w", encoding="utf-8") as cache_file:

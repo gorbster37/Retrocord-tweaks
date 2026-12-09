@@ -1,5 +1,8 @@
-"""
-Renaming the console names to their abbreviations
+"""Short names for RetroAchievements console names, used in embeds and the presence status.
+
+The short name is also the key looked up in emoji.json (lowercased), so
+"Game Boy Advance" -> "GBA" -> emoji.json key "gba". Consoles not listed
+here keep their full name.
 """
 
 CONSOLE_NAME_MAP = {

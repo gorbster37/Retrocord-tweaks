@@ -1,120 +1,102 @@
-import pytz
+"""Date and time helpers: task start delays, the daily range, and readable durations."""
+
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from config.config import RETROACHIEVEMENTS_INTERVAL, PRESENCE_INTERVAL
 
-try:
-    from config.config import DAILY_OVERVIEW_TIMEZONE
-except ImportError:
-    DAILY_OVERVIEW_TIMEZONE = "America/New_York"
+from config.config import PRESENCE_INTERVAL, RETROACHIEVEMENTS_INTERVAL
+from utils.formatting import RA_DATETIME_FORMAT
+from utils.settings import optional_setting
+
+DAILY_OVERVIEW_TIMEZONE = optional_setting("DAILY_OVERVIEW_TIMEZONE", "America/New_York")
+
 
 def get_rolling_epoch_range(timezone_name=DAILY_OVERVIEW_TIMEZONE, end_time=None):
     """
-    Return one rolling 24-hour epoch range in the configured local timezone.
-
-    Returns:
-    Tuple of two integers representing the epoch time of yesterday and now.
+    Returns the Daily Overview's time range: the 24 hours up to now (or up to
+    end_time), as (start, end) Unix timestamps. Computed once per overview run,
+    so every user gets the same range.
     """
     timezone = ZoneInfo(timezone_name)
     end = end_time.astimezone(timezone) if end_time else datetime.now(timezone)
     start = end - timedelta(hours=24)
     return int(start.timestamp()), int(end.timestamp())
 
+
 def get_now_and_yesterday_epoch():
-    """Backward-compatible name for the configured rolling daily range."""
+    """Backward-compatible name for get_rolling_epoch_range(). (Currently unused.)"""
     return get_rolling_epoch_range()
+
 
 def delay_until_next_interval(interval_type):
     """
-    A function to calculate the delay to start the task until the next interval.
+    Seconds from now until the task's next aligned start, used when
+    TASK_START_DELAY asks a task to wait instead of running at startup.
 
-    Args:
-    - interval_type: Type of interval ('retro' or other).
-
-    Returns:
-    Integer representing the delay in seconds until the next interval.
+    interval_type "retro" uses RETROACHIEVEMENTS_INTERVAL; anything else uses
+    PRESENCE_INTERVAL. Starts line up with multiples of the interval within the
+    hour (a 30-minute interval starts at :00 or :30); an interval of 60 minutes
+    or more starts at the next full hour.
     """
     now = datetime.now()
-    if interval_type == 'retro':
-        interval = RETROACHIEVEMENTS_INTERVAL
+    interval = RETROACHIEVEMENTS_INTERVAL if interval_type == 'retro' else PRESENCE_INTERVAL
+    next_start_minute = (now.minute // interval + 1) * interval
+    if next_start_minute < 60:
+        next_start = now.replace(minute=next_start_minute, second=0, microsecond=0)
     else:
-        interval = PRESENCE_INTERVAL
-    minutes = (now.minute // interval + 1) * interval
-    if minutes < 60:
-        future = now.replace(minute=minutes, second=0, microsecond=0)
-    else:
-        future = now.replace(hour=(now.hour + 1) % 24, minute=0, second=0, microsecond=0)
-        if future < now:
-            future += timedelta(days=1)
-    delta_s = (future - now).total_seconds()
-    return round(delta_s)
+        next_start = now.replace(hour=(now.hour + 1) % 24, minute=0, second=0, microsecond=0)
+        if next_start < now:  # 23:xx rolled over to 00:00 today; move it to tomorrow
+            next_start += timedelta(days=1)
+    return round((next_start - now).total_seconds())
+
 
 def delay_until_next_midnight():
-    """
-    A function to calculate the delay until the next midnight.
-
-    Returns:
-    Integer representing the delay in seconds until the next midnight.
-    """
+    """Seconds from now until the next local midnight. (Currently unused.)"""
     now = datetime.now()
     next_midnight = datetime.combine(now + timedelta(days=1), datetime.min.time())
-    seconds_until = (next_midnight - now).total_seconds()
-    return round(seconds_until)
+    return round((next_midnight - now).total_seconds())
+
 
 def format_time_units(years, months, days, hours, minutes):
+    """Returns the non-zero units as text, for example ["2 days", "1 hour"]."""
     time_units = []
-    if years > 0:
-        time_units.append(f"{years} year{'s' if years > 1 else ''}")
-    if months > 0:
-        time_units.append(f"{months} month{'s' if months > 1 else ''}")
-    if days > 0:
-        time_units.append(f"{days} day{'s' if days > 1 else ''}")
-    if hours > 0:
-        time_units.append(f"{hours} hour{'s' if hours > 1 else ''}")
-    if minutes > 0:
-        time_units.append(f"{minutes} minute{'s' if minutes > 1 else ''}")
-    
+    for amount, unit in (
+        (years, "year"),
+        (months, "month"),
+        (days, "day"),
+        (hours, "hour"),
+        (minutes, "minute"),
+    ):
+        if amount > 0:
+            time_units.append(f"{amount} {unit}{'s' if amount > 1 else ''}")
     return time_units
-    
+
+
 def ordinal(n):
-    """
-    A function to get the ordinal suffix of a number.
-
-    Args:
-    - n: Number for which the ordinal suffix is to be determined.
-
-    Returns:
-    String representing the number with its ordinal suffix.
-    """
+    """Returns the number with its English ordinal suffix: 1 -> "1st", 12 -> "12th"."""
     suffix = ['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]
     if 11 <= (n % 100) <= 13:
         suffix = 'th'
     return str(n) + suffix
 
+
 def calculate_time_difference(earliest_date_str: str, latest_date_str: str) -> str:
     """
-    A function to calculate the time difference between two dates.
-
-    Args:
-    - earliest_date_str: String representing the earliest date.
-    - latest_date_str: String representing the latest date.
-
-    Returns:
-    String representing the time difference in a human-readable format.
+    Returns the time between two RetroAchievements timestamps as readable text,
+    for example "1 month, 3 days and 2 hours". Months count as 30 days and
+    years as 12 months; seconds are dropped.
     """
-    format_str = '%Y-%m-%d %H:%M:%S'
-    earliest_date = datetime.strptime(earliest_date_str, format_str)
-    latest_date = datetime.strptime(latest_date_str, format_str)
-    
+    earliest_date = datetime.strptime(earliest_date_str, RA_DATETIME_FORMAT)
+    latest_date = datetime.strptime(latest_date_str, RA_DATETIME_FORMAT)
+
     total_seconds = int((latest_date - earliest_date).total_seconds())
     minutes, _ = divmod(total_seconds, 60)
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)
     months, days = divmod(days, 30)
     years, months = divmod(months, 12)
-    
+
     time_units = format_time_units(years, months, days, hours, minutes)
-    
+
     if len(time_units) > 1:
         last = time_units.pop()
         return ', '.join(time_units) + ' and ' + last

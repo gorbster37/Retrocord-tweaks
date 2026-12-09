@@ -1,48 +1,59 @@
-from loguru import logger
-import logging
+"""Logging setup, done once on first import.
+
+Every module does `from utils.custom_logger import logger` and logs through
+loguru. Importing this module:
+  - sends log lines to stdout (colored; under systemd that ends up in the
+    journal) and to LOGS_DIR/<YYYY-MM-DD>-trophycord.log (the date is the day
+    the bot started; the file is not rotated);
+  - routes discord.py's own standard-library logging into the same loguru
+    logger, so library messages land in the same places.
+"""
+
 import json
-from pathlib import Path
+import logging
 import sys
 from datetime import datetime
+
+from loguru import logger
 
 from utils.paths import LOGS_DIR
 
 LOG_LEVEL = 'DEBUG'
+# The standard-library "discord" logger, set up by setup_discord_logging().
 discord_logger = None
 
+LOG_FORMAT = (
+    "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level}</level> | "
+    "<cyan>{file}</cyan> | <yellow>{function}</yellow> | <magenta>{module}</magenta> | "
+    "<level>{message}</level>"
+)
+
+
 def create_logger():
-    logs_path = LOGS_DIR
-    logs_path.mkdir(parents=True, exist_ok=True)
+    """Adds the log file and stdout outputs to loguru."""
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
     today = datetime.now().strftime("%Y-%m-%d")
 
-    # Correct format string - ANSI codes REMOVED:
-    log_format = "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level}</level> | <cyan>{file}</cyan> | <yellow>{function}</yellow> | <magenta>{module}</magenta> | <level>{message}</level>" # % removed
-
+    # The color tags in LOG_FORMAT are stripped in the file (no colorize).
     logger.add(
-        logs_path / f"{today}-trophycord.log",
+        LOGS_DIR / f"{today}-trophycord.log",
         level=LOG_LEVEL,
-        format=log_format,
-        # colorize=True,  # Add this back if you want loguru to handle colors. Remove for plain text
+        format=LOG_FORMAT,
     )
     logger.add(
         sys.stdout,
         level=LOG_LEVEL,
-        format=log_format,
-        colorize=True, # Colorize for console output
+        format=LOG_FORMAT,
+        colorize=True,
     )
+
 
 def switch_logger():
     """
-    Switches the logger configuration based on the log level.
-
-    Args:
-        None
-
-    Returns:
-        None
+    Replaces loguru's default output with the bot's outputs.
 
     Raises:
-        ValueError: If the log level is invalid
+        ValueError: If LOG_LEVEL is not DEBUG or INFO.
     """
     logger.remove()
     if LOG_LEVEL in ['DEBUG', 'INFO']:
@@ -50,36 +61,15 @@ def switch_logger():
     else:
         raise ValueError("Invalid log level")
 
+
 def log_json(json_obj, level='DEBUG'):
-    """
-    Logs a JSON object with the specified log level.
-
-    Args:
-        json_obj (dict): The JSON object to log.
-        level (str): The log level to use. Defaults to 'DEBUG'.
-
-    Returns:
-        None
-
-    Raises:
-        None
-    """
+    """Logs a JSON-serializable object, pretty-printed. (Currently unused.)"""
     pretty_json = json.dumps(json_obj, indent=4)
     logger.log(level, pretty_json)
 
+
 def setup_discord_logging():
-    """
-    Sets up logging for the 'discord' logger with a custom DiscordHandler.
-
-    Args:
-        None
-
-    Returns:
-        None
-
-    Raises:
-        None
-    """
+    """Sends discord.py's "discord" logger through DiscordHandler into loguru."""
     global discord_logger
     discord_logger = logging.getLogger('discord')
     discord_logger.setLevel(logging.DEBUG)
@@ -87,24 +77,18 @@ def setup_discord_logging():
     discord_logger.handlers = [discord_handler]
     discord_logger.propagate = False
 
+
 class DiscordHandler(logging.Handler):
-    """
-    Custom logging handler for Discord, emits log records to the logger and Discord.
+    """Standard-library logging handler that forwards each record to loguru."""
 
-    Args:
-        None
-
-    Returns:
-        None
-
-    Raises:
-        None
-    """
     def emit(self, record):
         log_entry = self.format(record)
         logger.log(record.levelno, log_entry)
+        # discord.py may add its own handler when the bot starts; keep only
+        # this one so messages are not logged twice.
         if len(discord_logger.handlers) > 1:
             discord_logger.handlers = [self]
+
 
 switch_logger()
 setup_discord_logging()

@@ -1,7 +1,9 @@
 """Console emoji from emoji.json, loaded once per run.
 
-emoji.json maps a lowercase console abbreviation to a custom Discord emoji ID,
-for example {"gba": "123456789012345678"}. Restart the bot after editing it.
+emoji.json (in the config folder, see utils/paths.py) maps a lowercase console
+short name (see utils/consoles.py) to a custom Discord emoji ID, for example
+{"gba": "123456789012345678"}. The bot must be able to use that emoji (it is
+on a server the bot is in). Restart the bot after editing the file.
 """
 
 import json
@@ -11,6 +13,7 @@ from utils.paths import EMOJI_FILE
 
 FALLBACK_EMOJI = ":video_game:"
 
+# Loaded on first use by get_emoji_mappings(); None means not loaded yet.
 _mappings = None
 
 
@@ -43,6 +46,7 @@ def load_emoji_mappings(path=None):
 
 
 def get_emoji_mappings():
+    """Returns the emoji mappings, reading emoji.json on the first call only."""
     global _mappings
     if _mappings is None:
         _mappings = load_emoji_mappings()
@@ -50,6 +54,9 @@ def get_emoji_mappings():
 
 
 def console_emoji(console_name):
-    """Returns the custom emoji for a console, or the generic game emoji."""
+    """
+    Returns the custom emoji for a console short name, for example
+    "<:GBA:123456789012345678>", or the generic :video_game: emoji.
+    """
     emoji_id = get_emoji_mappings().get(console_name.lower())
     return f"<:{console_name}:{emoji_id}>" if emoji_id else FALLBACK_EMOJI
