@@ -14,10 +14,15 @@ class Game:
             data (dict): The data dictionary containing all the game details.
         """
         self.achievement_set_version_hash = data.get('achievement_set_version_hash', "N/A")
+        # Keyed by achievement ID: titles are not unique within a game.
         self.achievements = {}
-        achievements_data = data.get('Achievements', {})
-        for id, achievement_data in achievements_data.items():
-            self.achievements[achievement_data['Title']] = achievement_data
+        achievements_data = data.get('Achievements') or {}
+        if isinstance(achievements_data, dict):
+            achievements_data = achievements_data.values()
+        for achievement_data in achievements_data:
+            achievement_id = achievement_data.get('ID')
+            if achievement_id is not None:
+                self.achievements[int(achievement_id)] = achievement_data
         self.console_id = data.get('ConsoleID', "N/A")
         self.console_name = data.get('ConsoleName', "N/A")
         self.developer = data.get('Developer', "N/A")
@@ -45,6 +50,18 @@ class Game:
         self.updated = data.get('Updated', "N/A")
         self.url = f"{BASE_URL}/game/{self.id}" if self.id != "N/A" else "N/A"
         self.user_completion_hardcore = data.get('UserCompletionHardcore', "N/A")
+
+    def get_achievement(self, achievement_id) -> dict:
+        """
+        Looks up one of this game's achievements by its ID.
+
+        Returns:
+            dict: The achievement data, or an empty dict if the ID is unknown.
+        """
+        try:
+            return self.achievements.get(int(achievement_id), {})
+        except (TypeError, ValueError):
+            return {}
 
     def is_completed(self) -> bool:
         """
