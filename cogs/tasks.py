@@ -69,6 +69,30 @@ def daily_schedule_time(value: str, timezone_name: str) -> time:
 
 DAILY_SCHEDULE_TIME = daily_schedule_time(DAILY_OVERVIEW_TIME, DAILY_OVERVIEW_TIMEZONE)
 
+CHANNEL_SETTINGS = {
+    "ACHIEVEMENTS_CHANNEL_ID": ACHIEVEMENTS_CHANNEL_ID,
+    "MASTERY_CHANNEL_ID": MASTERY_CHANNEL_ID,
+    "DAILY_OVERVIEW_CHANNEL_ID": DAILY_OVERVIEW_CHANNEL_ID,
+}
+
+
+def resolve_channel(bot, setting_name: str):
+    """
+    Looks up a configured channel. Accepts IDs written as numbers or as text.
+    Logs a clear error naming the setting when the channel can't be found.
+    """
+    channel_id = CHANNEL_SETTINGS[setting_name]
+    try:
+        channel = bot.get_channel(int(channel_id))
+    except (TypeError, ValueError):
+        channel = None
+    if channel is None:
+        logger.error(
+            f"Channel not found for {setting_name} ({channel_id!r}). Check the ID in "
+            f"config.py and that the bot can see that channel."
+        )
+    return channel
+
 
 class TasksCog(commands.Cog):
     def __init__(self, bot: commands.Bot, start_delay: dict = None) -> None:
@@ -101,6 +125,15 @@ class TasksCog(commands.Cog):
 
         self.presence_preload_task = self.bot.loop.create_task(self.preload_presence_cache())
         self.process_presence.start()
+        self.bot.loop.create_task(self.check_setup())
+
+    async def check_setup(self):
+        """Logs configuration problems once at startup instead of failing quietly later."""
+        await self.bot.wait_until_ready()
+        for setting_name in CHANNEL_SETTINGS:
+            resolve_channel(self.bot, setting_name)
+        if not self.users:
+            logger.warning("No users configured in config.py; there is nothing to track.")
 
     async def preload_presence_cache(self):
         await self.bot.wait_until_ready()
@@ -120,8 +153,8 @@ class TasksCog(commands.Cog):
 
     @tasks.loop(minutes=RETROACHIEVEMENTS_INTERVAL)
     async def process_achievements(self):
-        achievements_channel = self.bot.get_channel(ACHIEVEMENTS_CHANNEL_ID)
-        mastery_channel = self.bot.get_channel(MASTERY_CHANNEL_ID)
+        achievements_channel = resolve_channel(self.bot, "ACHIEVEMENTS_CHANNEL_ID")
+        mastery_channel = resolve_channel(self.bot, "MASTERY_CHANNEL_ID")
         try:
             await process_achievements(
                 self.users,
@@ -148,7 +181,9 @@ class TasksCog(commands.Cog):
 
     async def run_daily_overview(self):
         await self.bot.wait_until_ready()
-        channel = self.bot.get_channel(DAILY_OVERVIEW_CHANNEL_ID)
+        channel = resolve_channel(self.bot, "DAILY_OVERVIEW_CHANNEL_ID")
+        if channel is None:
+            return
         try:
             await process_daily_overview(self.users, self.api_client, channel)
         except Exception as error:
@@ -160,6 +195,8 @@ class TasksCog(commands.Cog):
 
     @tasks.loop(minutes=PRESENCE_INTERVAL)
     async def process_presence(self):
+        if not self.users:
+            return
         try:
             user = self.users[self.current_user_index]
             await process_presence(self.bot, user, self.api_client)

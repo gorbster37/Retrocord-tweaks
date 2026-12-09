@@ -5,12 +5,14 @@ from pathlib import Path
 import sys
 from datetime import datetime
 
+from utils.paths import LOGS_DIR
+
 LOG_LEVEL = 'DEBUG'
 discord_logger = None
 
 def create_logger():
-    logs_path = Path('logs')
-    logs_path.mkdir(exist_ok=True)
+    logs_path = LOGS_DIR
+    logs_path.mkdir(parents=True, exist_ok=True)
     today = datetime.now().strftime("%Y-%m-%d")
 
     # Correct format string - ANSI codes REMOVED:

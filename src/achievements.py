@@ -17,6 +17,7 @@ from utils.datetime import ordinal
 from config.config import DISCORD_IMAGE, ACHIEVEMENT_EMBED_STYLE
 
 from utils.custom_logger import logger
+from utils.paths import EMOJI_FILE
 
 async def process_achievements(
     users,
@@ -81,12 +82,15 @@ async def process_achievements(
 
         logger.info(f'Finished fetching achievements for user {user}')
 
-    try:
-        await send_achievement_embeds(achievement_embeds, achievements_channel)
-        await send_mastery_embeds(mastery_embeds, mastery_channel)
-    except Exception as error:
-        logger.error(f'Error sending achievement messages: {error}')
-    else:
+    # Each post is recorded as it goes out. If one fails, the scan is retried
+    # next time and posts that already went out are skipped, not resent.
+    achievements_sent = await send_embeds(
+        achievement_embeds, achievements_channel, scan_state, "achievement"
+    )
+    masteries_sent = await send_embeds(
+        mastery_embeds, mastery_channel, scan_state, "mastery"
+    )
+    if achievements_sent and masteries_sent:
         scan_state.mark_successful(successful_markers)
 
 
@@ -118,7 +122,8 @@ def process_game_achievements(game, user, achievements, profile, achievement_emb
     achievements.sort(key=lambda x: datetime.strptime(x.date, "%Y-%m-%d %H:%M:%S"))
     for i, achievement in enumerate(achievements):
         embed = create_achievement_embed(game, user, achievement, profile, i+1, len(achievements))
-        achievement_embeds.append((datetime.strptime(achievement.date, "%Y-%m-%d %H:%M:%S"), embed))
+        key = ("achievement", achievement.achievement_id, achievement.date)
+        achievement_embeds.append((datetime.strptime(achievement.date, "%Y-%m-%d %H:%M:%S"), user, key, embed))
 
 async def process_game_mastery(
     game,
@@ -147,7 +152,8 @@ async def process_game_mastery(
     ):
         logger.info(f"{user} has mastered {game.title}! {game.total_achievements} achievements have been earned in {mastery_time}! {highest_unlock} out of {game.total_players_hardcore} players have mastered the game! ({mastery_percentage}%)")
         mastery_embed = create_mastery_embed(game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage)
-        mastery_embeds.append((datetime.strptime(game_progress.highest_award_date, "%Y-%m-%dT%H:%M:%S%z"), mastery_embed))
+        key = ("mastery", game.id)
+        mastery_embeds.append((datetime.strptime(game_progress.highest_award_date, "%Y-%m-%dT%H:%M:%S%z"), user, key, mastery_embed))
         
 # Embed creation wrapper function
 def create_achievement_embed(game, user, achievement, profile, current, total):
@@ -171,7 +177,7 @@ def create_achievement_embed_v1(game, user, achievement, profile, current, total
     most_common_color = get_discord_color(achievement.game_icon)
 
     # Load emoji mappings
-    with open('emoji.json') as f:
+    with open(EMOJI_FILE) as f:
         emoji_mappings = json.load(f)
     # Get the emoji ID based on console name, with a general emoji if no specific match is found
     console_name = game.remap_console_name()
@@ -218,7 +224,7 @@ def create_achievement_embed_v2(game, user, achievement, profile, current, total
     most_common_color = get_discord_color(achievement.game_icon)
 
     # Load emoji mappings
-    with open('emoji.json') as f:
+    with open(EMOJI_FILE) as f:
         emoji_mappings = json.load(f)
     # Get the emoji ID based on console name, with a general emoji if no specific match is found
     console_name = game.remap_console_name()
@@ -256,7 +262,7 @@ def create_mastery_embed(game, user, profile, game_progress, mastered_count, mas
     most_common_color = get_discord_color(game.image_icon)
     
     # Load emoji mappings
-    with open('emoji.json') as f:
+    with open(EMOJI_FILE) as f:
         emoji_mappings = json.load(f)
     # Get the emoji ID based on console name, with a general emoji if no specific match is found
     console_name = game.remap_console_name()
@@ -288,16 +294,27 @@ def create_mastery_embed(game, user, profile, game_progress, mastered_count, mas
     return embed
     
 
-async def send_achievement_embeds(achievement_embeds, achievements_channel):
-    achievement_embeds.sort(key=lambda x: x[0])
-    if achievement_embeds:
-        logger.info(f"Sending {len(achievement_embeds)} embeds to {achievements_channel}")
-        for embed in achievement_embeds:
-            await achievements_channel.send(embed=embed[1])  # Send each embed individually
-
-async def send_mastery_embeds(mastery_embeds, mastery_channel):
-    mastery_embeds.sort(key=lambda x: x[0])
-    if mastery_embeds:
-        logger.info(f"Sending {len(mastery_embeds)} mastery embeds to {mastery_channel}")
-        for embed in mastery_embeds:
-            await mastery_channel.send(embed=embed[1])  # Send each embed individually
+async def send_embeds(embeds, channel, scan_state, kind):
+    """
+    Sends (time, user, key, embed) posts oldest first, skipping posts that
+    already went out. Returns False if a send failed, so the scan is retried.
+    A missing channel is logged and its posts are dropped, not retried.
+    """
+    embeds.sort(key=lambda item: item[0])
+    pending = [item for item in embeds if not scan_state.was_posted(item[1], item[2])]
+    if len(pending) < len(embeds):
+        logger.info(f"Skipping {len(embeds) - len(pending)} {kind} posts that were already sent")
+    if not pending:
+        return True
+    if channel is None:
+        logger.error(f"No {kind} channel available; {len(pending)} {kind} posts were not sent")
+        return True
+    logger.info(f"Sending {len(pending)} {kind} embeds to {channel}")
+    for _, user, key, embed in pending:
+        try:
+            await channel.send(embed=embed)
+        except Exception as error:
+            logger.error(f"Error sending {kind} post for {user}: {error}. Will retry on the next scan.")
+            return False
+        scan_state.mark_posted(user, key)
+    return True

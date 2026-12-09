@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 from math import ceil
-from typing import Dict, Iterable, List
+from typing import Dict, Hashable, Iterable, List, Set
 
 
 class AchievementScanState:
@@ -10,6 +10,9 @@ class AchievementScanState:
         self.interval_minutes = interval_minutes
         self.safety_buffer_minutes = safety_buffer_minutes
         self._last_successful_scan_at: Dict[str, datetime] = {}
+        # Posts sent since each user's last successful scan. If a later post
+        # fails, the scan is retried, and these are skipped instead of resent.
+        self._posted: Dict[str, Set[Hashable]] = {}
 
     def lookback_minutes(self, user: str, started_at: datetime) -> int:
         marker = self._last_successful_scan_at.get(user)
@@ -33,6 +36,15 @@ class AchievementScanState:
 
     def mark_successful(self, markers: Dict[str, datetime]) -> None:
         self._last_successful_scan_at.update(markers)
+        # The new marker already excludes everything posted before it.
+        for user in markers:
+            self._posted.pop(user, None)
+
+    def was_posted(self, user: str, key: Hashable) -> bool:
+        return key in self._posted.get(user, ())
+
+    def mark_posted(self, user: str, key: Hashable) -> None:
+        self._posted.setdefault(user, set()).add(key)
 
     @staticmethod
     def now() -> datetime:
