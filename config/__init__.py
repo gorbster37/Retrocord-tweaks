@@ -14,6 +14,8 @@ from utils.paths import CONFIG_FILE, EXTERNAL_CONFIG_DIR
 if EXTERNAL_CONFIG_DIR is not None and "config.config" not in sys.modules:
     if not CONFIG_FILE.is_file():
         raise FileNotFoundError(f"Config file not found: {CONFIG_FILE}")
+    # Load the file under the module name "config.config" and register it
+    # before running it, exactly as a normal import would.
     _spec = importlib.util.spec_from_file_location("config.config", CONFIG_FILE)
     _module = importlib.util.module_from_spec(_spec)
     sys.modules["config.config"] = _module

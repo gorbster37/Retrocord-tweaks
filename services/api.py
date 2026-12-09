@@ -1,23 +1,34 @@
-"""Typed RetroAchievements endpoint helpers backed by the shared client."""
+"""One async function per RetroAchievements endpoint the bot uses.
 
-from typing import TYPE_CHECKING, List
+Each function sends its request through the shared RetroAchievementsClient
+(services/ra_client.py), which adds the credentials and handles pacing,
+retries and rate limits, then wraps the JSON in a model class.
 
+request_type says which feature is asking: "achievement", "daily",
+"presence" or "startup". The client uses it to give the Daily Overview its
+exclusive window (only "daily" requests may start during it).
+
+API reference: https://api-docs.retroachievements.org/
+"""
+
+from typing import List
+
+from services.achievement import Achievement
 from services.api_cache import ApiCache
-from services.ra_client import RetroAchievementsClient
+from services.game import Game, UnlockDistribution
+from services.profile import Profile
 from services.progress import Progress
+from services.ra_client import RetroAchievementsClient
 from utils.custom_logger import logger
 
-if TYPE_CHECKING:
-    from services.achievement import Achievement
-    from services.game import Game, UnlockDistribution
-    from services.profile import Profile
+# Most results the completion-progress endpoint returns per page.
+COMPLETION_PROGRESS_PAGE_SIZE = 500
 
 
 async def get_game_details(
     client: RetroAchievementsClient, game_id: int, *, request_type: str
-) -> "Game":
-    from services.game import Game
-
+) -> Game:
+    """A game's details and achievements, without user progress. (Currently unused.)"""
     data = await client.get(
         "API_GetGameExtended.php", {"i": game_id}, request_type=request_type
     )
@@ -30,9 +41,8 @@ async def get_user_recent_achievements(
     minutes: int,
     *,
     request_type: str,
-) -> List["Achievement"]:
-    from services.achievement import Achievement
-
+) -> List[Achievement]:
+    """Achievements the user earned in the last `minutes` minutes."""
     data = await client.get(
         "API_GetUserRecentAchievements.php",
         {"u": username, "m": minutes},
@@ -48,9 +58,8 @@ async def get_achievements_earned_between(
     end_epoch: int,
     *,
     request_type: str,
-) -> List["Achievement"]:
-    from services.achievement import Achievement
-
+) -> List[Achievement]:
+    """Achievements the user earned between two Unix timestamps."""
     data = await client.get(
         "API_GetAchievementsEarnedBetween.php",
         {"u": username, "f": start_epoch, "t": end_epoch},
@@ -62,13 +71,18 @@ async def get_achievements_earned_between(
 async def get_user_completion_progress(
     client: RetroAchievementsClient, username: str, *, request_type: str
 ) -> Progress:
+    """
+    The user's progress in every game they have played, fetched page by page
+    until all `Total` results are in (a single page would undercount masteries
+    for users with large libraries).
+    """
     offset = 0
     results = []
     total = None
     while total is None or offset < total:
         data = await client.get(
             "API_GetUserCompletionProgress.php",
-            {"u": username, "c": 500, "o": offset},
+            {"u": username, "c": COMPLETION_PROGRESS_PAGE_SIZE, "o": offset},
             request_type=request_type,
         )
         page = data.get("Results", [])
@@ -87,9 +101,8 @@ async def get_game_info_and_user_progress(
     username: str,
     *,
     request_type: str,
-) -> "Game":
-    from services.game import Game
-
+) -> Game:
+    """A game's details plus the user's progress in it (counts, completion, unlock dates)."""
     data = await client.get(
         "API_GetGameInfoAndUserProgress.php",
         {"u": username, "g": game_id},
@@ -100,9 +113,8 @@ async def get_game_info_and_user_progress(
 
 async def get_user_profile(
     client: RetroAchievementsClient, username: str, *, request_type: str
-) -> "Profile":
-    from services.profile import Profile
-
+) -> Profile:
+    """The user's profile: avatar and point totals."""
     data = await client.get(
         "API_GetUserProfile.php", {"u": username}, request_type=request_type
     )
@@ -116,6 +128,7 @@ async def get_user_recently_played_games(
     *,
     request_type: str,
 ) -> list:
+    """The user's `count` most recently played games, as raw dicts (with LastPlayed)."""
     return await client.get(
         "API_GetUserRecentlyPlayedGames.php",
         {"u": username, "c": count},
@@ -129,9 +142,12 @@ async def get_achievement_distribution(
     game_id: int,
     *,
     request_type: str,
-) -> "UnlockDistribution":
-    from services.game import UnlockDistribution
-
+) -> UnlockDistribution:
+    """
+    How many players unlocked how many of the game's achievements, in hardcore
+    (h=1), counting core achievements only (f=3). Used for the mastery
+    rarity line. Served from the 24-hour JSON cache when possible.
+    """
     cached = cache.get_distribution(game_id)
     if cached is not None:
         logger.debug("Using cached achievement distribution for game %s", game_id)

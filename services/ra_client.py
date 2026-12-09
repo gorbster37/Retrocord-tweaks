@@ -1,4 +1,27 @@
-"""Paced RetroAchievements HTTP client shared by every bot feature."""
+"""Paced RetroAchievements HTTP client shared by every bot feature.
+
+Every RetroAchievements API request in the bot goes through one
+RetroAchievementsClient (created in cogs/tasks.py), via the helpers in
+services/api.py. For each request it:
+
+  1. waits out the Daily Overview's exclusive window, unless the request is
+     itself a Daily Overview ("daily") request;
+  2. picks a credential lane: the primary, or the secondary while the
+     primary is cooling down after a 429;
+  3. takes that lane's lock, so requests on one credential never overlap,
+     and waits until RA_REQUEST_GAP_SECONDS have passed since its last request;
+  4. sends the request with requests.Session in a worker thread
+     (asyncio.to_thread), so a slow response never blocks Discord;
+  5. handles the response:
+       - timeout, connection error, 500/502/503/504: retry on the same lane
+         after a short delay, up to RA_MAX_TRANSIENT_RETRIES times;
+       - 429: cool the lane down (RA_RATE_LIMIT_COOLDOWN_SECONDS, or longer
+         if Retry-After says so); a primary 429 retries once on the secondary;
+       - 401/403: disable the lane for the rest of the run (no fallback);
+       - other errors raise; success returns the parsed JSON.
+
+API keys are sent as query parameters and never logged.
+"""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -24,15 +47,33 @@ class RetroAchievementsCredentialError(RetroAchievementsError):
     """Raised when a credential is rejected by RetroAchievements."""
 
 
+class _CredentialCoolingDown(Exception):
+    """Internal signal used when queue state changes while a request is waiting.
+
+    Raised when, by the time a request gets its lane, that lane went into
+    cooldown or the Daily Overview window opened. get() then starts over and
+    picks a lane again.
+    """
+
+
 @dataclass
 class CredentialLane:
+    """One RetroAchievements credential with its own session, lock and pacing state.
+
+    The monotonic-clock times (next_request_at, cooldown_until) are compared
+    with the client's monotonic() clock.
+    """
+
     name: str
     username: str
     api_key: str
     session: requests.Session
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Earliest time the next request may start (pacing).
     next_request_at: float = 0.0
+    # Rate-limited until this time (after a 429).
     cooldown_until: float = 0.0
+    # Rejected with 401/403; never used again this run.
     disabled: bool = False
 
 
@@ -69,6 +110,7 @@ class RetroAchievementsClient:
         self.daily_window_minutes = daily_window_minutes
         self.daily_timezone = ZoneInfo(daily_window_timezone)
         self.daily_window_time = self._parse_time(daily_window_start)
+        # Injectable clock and sleep, so tests can run without real waiting.
         self._monotonic = monotonic
         self._sleep = sleep
 
@@ -86,7 +128,14 @@ class RetroAchievementsClient:
         *,
         request_type: str,
     ) -> dict:
-        """Get JSON data, applying pacing and the approved fallback policy."""
+        """
+        Get JSON data, applying pacing and the approved fallback policy.
+
+        endpoint is the file name under /API/ (for example
+        "API_GetUserProfile.php"); params are its query parameters, without
+        credentials. Raises RetroAchievementsError (or a subclass) or
+        requests.HTTPError when the request can't be completed.
+        """
         while True:
             await self._wait_for_daily_window(request_type)
             lane = self._select_lane()
@@ -98,8 +147,9 @@ class RetroAchievementsClient:
             try:
                 return await self._get_from_lane(lane, endpoint, params, request_type)
             except _CredentialCoolingDown:
-                continue
+                continue  # pick a lane again
             except RetroAchievementsRateLimited:
+                # A primary 429 gets exactly one try on the secondary credential.
                 if lane is self.primary and self.secondary and self._is_available(self.secondary):
                     return await self._get_from_lane(
                         self.secondary, endpoint, params, request_type
@@ -107,7 +157,11 @@ class RetroAchievementsClient:
                 raise
 
     async def wait_for_request_window(self, request_type: str) -> None:
-        """Wait until this request type is allowed to start."""
+        """Wait until this request type is allowed to start.
+
+        The achievement scan calls this before computing its lookback, so a
+        scan held back by the Daily Overview window still covers that wait.
+        """
         await self._wait_for_daily_window(request_type)
 
     async def _get_from_lane(
@@ -117,6 +171,7 @@ class RetroAchievementsClient:
         params: Optional[Dict[str, object]],
         request_type: str,
     ) -> dict:
+        """Sends the request on one lane, retrying transient failures; see the module docstring."""
         retries = 0
         while True:
             try:
@@ -180,17 +235,20 @@ class RetroAchievementsClient:
         params: Optional[Dict[str, object]],
         request_type: str,
     ) -> requests.Response:
+        """Sends one HTTP request on a lane, holding its lock and honoring its pacing gap."""
         # Keep the lock while the worker thread runs so a Session is never shared concurrently.
         async with lane.lock:
             if not self._is_available(lane):
                 raise _CredentialCoolingDown()
 
             await self._wait_for_lane_gap(lane)
+            # Things may have changed while waiting for the lock and the gap.
             if self._is_in_daily_window() and request_type != "daily":
                 raise _CredentialCoolingDown()
             if not self._is_available(lane):
                 raise _CredentialCoolingDown()
 
+            # z = API username, y = API key.
             request_params = {"z": lane.username, "y": lane.api_key}
             if params:
                 request_params.update(params)
@@ -211,11 +269,13 @@ class RetroAchievementsClient:
             return response
 
     async def _wait_for_lane_gap(self, lane: CredentialLane) -> None:
+        """Sleeps until the lane's pacing gap since its previous request has passed."""
         delay = lane.next_request_at - self._monotonic()
         if delay > 0:
             await self._sleep(delay)
 
     async def _wait_for_daily_window(self, request_type: str) -> None:
+        """Sleeps until the Daily Overview window ends, unless this is a "daily" request."""
         if request_type == "daily":
             return
         delay = self.seconds_until_daily_window_end()
@@ -226,6 +286,10 @@ class RetroAchievementsClient:
             await self._sleep(delay)
 
     def _select_lane(self) -> Optional[CredentialLane]:
+        """
+        The lane to use now: the primary when available; the secondary while
+        the primary is only cooling down (not when it was rejected); else None.
+        """
         if self._is_available(self.primary):
             return self.primary
         if self.primary.disabled:
@@ -235,9 +299,11 @@ class RetroAchievementsClient:
         return None
 
     def _is_available(self, lane: CredentialLane) -> bool:
+        """True if the lane is neither disabled nor cooling down."""
         return not lane.disabled and self._monotonic() >= lane.cooldown_until
 
     def _set_rate_limit_cooldown(self, lane: CredentialLane, retry_after: Optional[str]) -> None:
+        """Cools a lane down after a 429: the configured cooldown, or Retry-After if longer."""
         cooldown = self.rate_limit_cooldown_seconds
         if retry_after:
             try:
@@ -246,10 +312,12 @@ class RetroAchievementsClient:
                 pass
         lane.cooldown_until = self._monotonic() + cooldown
 
-    def _is_in_daily_window(self, now: Optional[datetime] = None) -> bool:
-        if self.daily_window_minutes <= 0:
-            return False
-        current = now.astimezone(self.daily_timezone) if now else datetime.now(self.daily_timezone)
+    def _local_now(self, now: Optional[datetime] = None) -> datetime:
+        """`now` (or the current time) in the Daily Overview timezone."""
+        return now.astimezone(self.daily_timezone) if now else datetime.now(self.daily_timezone)
+
+    def _latest_daily_window_start(self, current: datetime) -> datetime:
+        """The most recent Daily Overview start at or before `current` (today's or yesterday's)."""
         start = current.replace(
             hour=self.daily_window_time.hour,
             minute=self.daily_window_time.minute,
@@ -258,29 +326,33 @@ class RetroAchievementsClient:
         )
         if current < start:
             start -= timedelta(days=1)
+        return start
+
+    def _is_in_daily_window(self, now: Optional[datetime] = None) -> bool:
+        """True during the first DAILY_OVERVIEW_EXCLUSIVE_WINDOW_MINUTES after the daily start."""
+        if self.daily_window_minutes <= 0:
+            return False
+        current = self._local_now(now)
+        start = self._latest_daily_window_start(current)
         return start <= current < start + timedelta(minutes=self.daily_window_minutes)
 
     def seconds_until_daily_window_end(self, now: Optional[datetime] = None) -> float:
+        """Seconds left in the Daily Overview window, or 0.0 outside it."""
         if not self._is_in_daily_window(now):
             return 0.0
-        current = now.astimezone(self.daily_timezone) if now else datetime.now(self.daily_timezone)
-        start = current.replace(
-            hour=self.daily_window_time.hour,
-            minute=self.daily_window_time.minute,
-            second=0,
-            microsecond=0,
-        )
-        if current < start:
-            start -= timedelta(days=1)
+        current = self._local_now(now)
+        start = self._latest_daily_window_start(current)
         return max(0.0, (start + timedelta(minutes=self.daily_window_minutes) - current).total_seconds())
 
     def close(self) -> None:
+        """Closes the HTTP sessions (called when the cog unloads)."""
         self.primary.session.close()
         if self.secondary:
             self.secondary.session.close()
 
     @staticmethod
     def _parse_time(value: str):
+        """Parses "HH:MM" (24-hour) into a time; raises ValueError otherwise."""
         try:
             hour, minute = (int(part) for part in value.split(":", 1))
             if not 0 <= hour <= 23 or not 0 <= minute <= 59:
@@ -288,7 +360,3 @@ class RetroAchievementsClient:
         except (AttributeError, TypeError, ValueError) as error:
             raise ValueError("DAILY_OVERVIEW_TIME must use HH:MM 24-hour format.") from error
         return datetime(2000, 1, 1, hour, minute).time()
-
-
-class _CredentialCoolingDown(Exception):
-    """Internal signal used when queue state changes while a request is waiting."""

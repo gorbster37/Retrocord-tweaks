@@ -1,20 +1,22 @@
+"""Game models: a game with the user's progress, and a game's unlock distribution."""
+
 from config.config import BASE_URL
-from utils.achievement import CONSOLE_NAME_MAP
+from utils.consoles import CONSOLE_NAME_MAP
 from utils.datetime import calculate_time_difference
+
 
 class Game:
     """
-    A class to represent a Game.
+    A game and, when fetched with API_GetGameInfoAndUserProgress, the user's
+    progress in it (counts earned, completion, and per-achievement unlock
+    dates). Missing fields become "N/A".
     """
-    def __init__(self, data: dict):
-        """
-        Constructs all the necessary attributes for the Game object.
 
-        Args:
-            data (dict): The data dictionary containing all the game details.
-        """
+    def __init__(self, data: dict):
         self.achievement_set_version_hash = data.get('achievement_set_version_hash', "N/A")
-        # Keyed by achievement ID: titles are not unique within a game.
+        # Achievement data dicts keyed by achievement ID (titles are not unique
+        # within a game). The API sends them as an object keyed by ID; a list
+        # is accepted too.
         self.achievements = {}
         achievements_data = data.get('Achievements') or {}
         if isinstance(achievements_data, dict):
@@ -42,18 +44,21 @@ class Game:
         self.richpresence = data.get('RichPresencePatch', "N/A")
         self.title = data.get('Title', "N/A")
         self.total_achievements = data.get('NumAchievements', "N/A")
+        # How many of the game's achievements this user has earned.
         self.total_achievements_earned_hardcore = data.get('NumAwardedToUserHardcore', "N/A")
         self.total_achievements_earned_softcore = data.get('NumAwardedToUser', "N/A")
+        # How many players have played the game.
         self.total_players_hardcore = data.get('NumDistinctPlayersHardcore', "N/A")
         self.total_players_softcore = data.get('NumDistinctPlayersCasual', "N/A")
         self.total_points = data.get('points_total', "N/A")
         self.updated = data.get('Updated', "N/A")
         self.url = f"{BASE_URL}/game/{self.id}" if self.id != "N/A" else "N/A"
+        # For example "100.00%", which means the user mastered the game.
         self.user_completion_hardcore = data.get('UserCompletionHardcore', "N/A")
 
     def get_achievement(self, achievement_id) -> dict:
         """
-        Looks up one of this game's achievements by its ID.
+        Looks up one of this game's achievements by its ID (int or text).
 
         Returns:
             dict: The achievement data, or an empty dict if the ID is unknown.
@@ -64,29 +69,17 @@ class Game:
             return {}
 
     def is_completed(self) -> bool:
-        """
-        Checks if the game is completed by the user.
-
-        Returns:
-            bool: True if the game is completed, False otherwise.
-        """
+        """True if the user has earned every achievement in hardcore (a mastery)."""
         return self.user_completion_hardcore == "100.00%"
-    
-    def remap_console_name(self) -> str:
-        """
-        Remaps the console name to its abbreviation.
 
-        Returns:
-            str: The abbreviation of the console name if it exists in the map, otherwise the original console name.
-        """
+    def remap_console_name(self) -> str:
+        """Returns the console's short name ("GBA"), or the full name if it has none."""
         return CONSOLE_NAME_MAP.get(self.console_name, self.console_name)
-    
+
     def days_since_last_achievement(self) -> str:
         """
-        Calculate the time passed between the first and last hardcore achievement earned by the user.
-
-        Returns:
-            str: A string representing the time passed between the first and last hardcore achievement.
+        How long the mastery took: the time between the user's first and last
+        hardcore unlock in this game, as readable text ("2 days and 3 hours").
         """
         if dates := [
             achievement_data.get('DateEarnedHardcore')
@@ -100,37 +93,30 @@ class Game:
 
     def calculate_total_true_ratio(self) -> str:
         """
-        Calculates the total TrueRatio for all achievements.
-
-        Returns:
-            str: The total TrueRatio for all achievements, formatted with points.
+        The game's total RetroPoints (sum of every achievement's TrueRatio),
+        always with a dot as the thousands separator ("1.234").
         """
         total_true_ratio = sum(achievement_data.get('TrueRatio', 0) for achievement_data in self.achievements.values())
         return f"{total_true_ratio:,}".replace(',', '.')
 
+
 class UnlockDistribution:
     """
-    A call to this endpoint will retrieve a dictionary 
-    of the number of players who have earned a specific number of achievements 
-    for a given game ID. This endpoint can be used to determine 
-    the total mastery count for a game, as well as how rare that overall mastery is.
+    A game's achievement distribution (API_GetAchievementDistribution): for
+    each number of achievements, how many players have unlocked exactly that
+    many. Keys are counts as text, for example {"1": 500, ..., "40": 12}.
+    The bot requests hardcore unlocks only, so the count at the highest key is
+    the number of players who mastered the game.
     """
-    def __init__(self, data):
-        """
-        Initializes the UnlockDistribution object.
 
-        Args:
-            data: The data for the UnlockDistribution object.
-        """
+    def __init__(self, data):
         self.data = data
 
     def get_highest_unlock(self):
         """
-        Returns the highest unlock value from the data.
-
-        Returns:
-            The highest unlock value or None.
+        Returns the player count at the highest achievement count that has
+        any players (the number of masteries), or None if every count is 0.
         """
-        sorted_keys = sorted(self.data, key=int, reverse=True)  # Sort keys as integers in descending order
-        highest_unlock_key = next((key for key in sorted_keys if self.data[key] != 0), None)
+        highest_first = sorted(self.data, key=int, reverse=True)
+        highest_unlock_key = next((key for key in highest_first if self.data[key] != 0), None)
         return self.data[highest_unlock_key] if highest_unlock_key is not None else None
