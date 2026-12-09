@@ -1,6 +1,6 @@
 # Retrocord DX
 
-Based on [Retrocord](https://github.com/zeroquinc/Retrocord) by zeroquinc, with substantial modifications.
+Forked from [Retrocord](https://github.com/zeroquinc/Retrocord) by zeroquinc, with substantial modifications.
 
 A Discord bot that follows a group of [RetroAchievements](https://retroachievements.org) players and posts what they unlock.
 
