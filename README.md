@@ -17,17 +17,17 @@ Every regular achievement gets its own post. The side color is the most colorful
 
 <img src="docs/images/achievement.png" alt="Achievement unlocked post" width="520">
 
-The achievement that finishes a game (every progression achievement plus a win condition) is posted as **Game Finished** instead, in silver, with the mode and how many games the user has finished in it:
+**Game Finished** (silver):
 
 <img src="docs/images/game-finished.png" alt="Game Finished post" width="520">
 
-Earning every achievement in a game adds a gold mastery post. Softcore masteries are **Game Mastered**; hardcore ones are **Hardcore Mastered** and keep their own count:
+**Game Mastered** and **Hardcore Mastered** (gold):
 
 <img src="docs/images/game-mastered.png" alt="Game Mastered post" width="520">
 
 <img src="docs/images/hardcore-mastered.png" alt="Hardcore Mastered post" width="520">
 
-Once a day, everyone who earned something gets a **Daily Overview**:
+**Daily Overview**:
 
 <img src="docs/images/daily-overview.png" alt="Daily Overview post" width="520">
 
@@ -58,7 +58,7 @@ The Python packages are listed in `requirements.txt`.
 | macOS | Should work, not tested. The setup steps apply as written; to run it in the background you'd use launchd instead of systemd. |
 | Windows | Should work, not tested. Two differences: install the `tzdata` package as well (`pip install tzdata`), because Windows has no built-in timezone database; and use `.venv\Scripts\python` instead of `.venv/bin/python`. Set `RETROCORD_CONFIG_DIR` and `RETROCORD_DATA_DIR` with `set` (cmd) or `$env:` (PowerShell) before starting the bot. |
 
-**Python version:** use 3.9 to 3.12. The pinned packages don't support Python 3.13 or newer: discord.py 2.3.2 imports `audioop`, which 3.13 removed, and Pillow 10.3.0 has no prebuilt packages for 3.13. On a system whose Python is newer, install 3.12 alongside it (for example with `pyenv` or `uv`) and create the virtual environment with that.
+The pinned packages don't support Python 3.13 or newer: discord.py 2.3.2 imports `audioop`, which 3.13 removed, and Pillow 10.3.0 has no prebuilt packages for 3.13. On a system whose Python is newer, install 3.12 alongside it (for example with `pyenv` or `uv`) and create the virtual environment with that.
 
 ## Setup
 
@@ -119,7 +119,7 @@ To keep it running in the background, set it up as a service: see [Running on a 
 | `RA_CONNECT_TIMEOUT_SECONDS`, `RA_REQUEST_TIMEOUT_SECONDS` | `5`, `20` | Request timeouts. |
 | `RA_TRANSIENT_RETRY_DELAY_SECONDS`, `RA_MAX_TRANSIENT_RETRIES` | `3`, `1` | Retry policy for timeouts, connection errors and 5xx responses. |
 | `RA_RATE_LIMIT_COOLDOWN_SECONDS` | `60` | How long to rest an API key after a 429 (longer if the server says so). |
-| `RA_SECONDARY_MODE` | `"fallback"` | `"fallback"` enables the second credential; any other value disables it. |
+| `RA_SECONDARY_MODE` | `"fallback"` | Set to anything else to turn off the backup key without deleting it. |
 | `DAILY_OVERVIEW_TIMEZONE` | `"America/New_York"` | IANA timezone for the daily overview's time and for dates shown in embed footers. |
 | `DAILY_OVERVIEW_TIME` | `"00:00"` | When the daily overview runs (24-hour `HH:MM`, local to the timezone above). It covers the 24 hours before that. |
 | `DAILY_OVERVIEW_EXCLUSIVE_WINDOW_MINUTES` | `30` | Minutes after `DAILY_OVERVIEW_TIME` during which only daily-overview requests may start. `0` turns this off. |
@@ -259,7 +259,7 @@ Run this from the code folder. The tests print plenty of log output; the summary
 
 Retrocord DX started as a copy of [Retrocord](https://github.com/zeroquinc/Retrocord), created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of the bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
 
-**Modification notice:** Retrocord DX is a modified version of Retrocord, changed substantially since February 8, 2026. The changes began as small tweaks in a fork, [Retrocord-tweaks](https://github.com/gorbster37/Retrocord-tweaks). As they grew into a much larger rework, the fork was outgrowing its original purpose, so on December 9, 2026 the code moved to this repository as Retrocord DX, and the fork was archived. Changes up to that date are recorded in Retrocord-tweaks; later changes are recorded in this repository's commit history. It is released under the same GNU General Public License v3.0.
+**Modification notice:** Modified substantially since February 8, 2026. The changes began as small tweaks in a fork, [Retrocord-tweaks](https://github.com/gorbster37/Retrocord-tweaks). As they grew into a much larger rework, the fork was outgrowing its original purpose, so on December 9, 2026 the code moved to this repository as Retrocord DX, and the fork was archived. Changes up to that date are recorded in Retrocord-tweaks; later changes are recorded in this repository's commit history.
 
 ## Development
 
