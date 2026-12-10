@@ -5,7 +5,11 @@ Currently holds only achievement distributions (mastery rarity), each kept for
 
     {"version": 1,
      "achievement_distribution": {
-         "<game id>": {"fetched_at": "<ISO time, UTC>", "data": {...}}}}
+         "<game id>": {"fetched_at": "<ISO time, UTC>", "data": {...}},
+         "<game id>:softcore": {...}}}
+
+Hardcore distributions use the plain game ID (as before softcore masteries
+existed), softcore ones the ID plus ":softcore".
 
 A missing or unreadable file just means an empty cache. Writes go to a .tmp
 file first and then replace the real file, so a crash mid-write can't leave
@@ -27,10 +31,14 @@ class ApiCache:
         # The file's contents, read on first use and kept in memory after that.
         self._data: Optional[dict] = None
 
-    def get_distribution(self, game_id: int) -> Optional[dict]:
-        """The cached distribution for a game, or None if missing or expired."""
+    @staticmethod
+    def _distribution_key(game_id: int, hardcore: bool) -> str:
+        return str(game_id) if hardcore else f"{game_id}:softcore"
+
+    def get_distribution(self, game_id: int, hardcore: bool = True) -> Optional[dict]:
+        """The cached distribution for a game and mode, or None if missing or expired."""
         data = self._load()
-        entry = data["achievement_distribution"].get(str(game_id))
+        entry = data["achievement_distribution"].get(self._distribution_key(game_id, hardcore))
         if not entry:
             return None
         fetched_at = self._fetched_at(entry)
@@ -40,10 +48,10 @@ class ApiCache:
             return None
         return entry.get("data")
 
-    def set_distribution(self, game_id: int, distribution: dict) -> None:
-        """Stores a game's distribution, prunes expired entries and saves the file."""
+    def set_distribution(self, game_id: int, distribution: dict, hardcore: bool = True) -> None:
+        """Stores a game's distribution for a mode, prunes expired entries and saves the file."""
         data = self._load()
-        data["achievement_distribution"][str(game_id)] = {
+        data["achievement_distribution"][self._distribution_key(game_id, hardcore)] = {
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "data": distribution,
         }

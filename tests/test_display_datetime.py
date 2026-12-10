@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from services.achievement import Achievement
-from services.progress import Result
 
 
 def utc(*args):
@@ -48,12 +47,6 @@ class FooterDateTests(unittest.TestCase):
     def test_achievement_without_date(self):
         self.assertEqual(Achievement({}).date_local, "N/A")
 
-    def test_mastery_footer_date(self):
-        result = Result({"HighestAwardDate": "2026-12-10T03:59:02+00:00"})
-        self.assertEqual(result.highest_award_date_format, "Dec 9, 2026 · 10:59 PM")
-
-    def test_mastery_without_date(self):
-        self.assertIsNone(Result({}).highest_award_date_format)
 
 
 class DisplayTimezoneSettingTests(unittest.TestCase):

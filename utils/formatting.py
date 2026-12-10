@@ -8,9 +8,6 @@ from utils.settings import optional_setting
 # Most RetroAchievements endpoints send UTC timestamps like "2026-09-07 12:10:00".
 RA_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-# The completion-progress endpoint sends ISO timestamps like "2026-09-07T12:10:00+00:00".
-RA_ISO_DATETIME_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
-
 
 # English month abbreviations, so the output doesn't depend on the Pi's locale.
 MONTH_ABBREVIATIONS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
