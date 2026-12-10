@@ -7,6 +7,7 @@ that call them run in a worker thread (asyncio.to_thread), never directly on
 the event loop.
 """
 
+import colorsys
 from io import BytesIO
 import json
 import os
@@ -28,19 +29,64 @@ MIN_BRIGHTNESS = 50
 # Badges and icons are small; anything bigger is shrunk to this first.
 MAX_SAMPLE_SIZE = 64
 
+# A pixel is "colorful" only if it is not near-white (every channel at or
+# above NEAR_WHITE: white, cream), has at least MIN_SATURATION (not gray) and
+# at least MIN_VALUE brightness (not a dark brown or navy). HSV values are 0-1.
+NEAR_WHITE = 225
+MIN_SATURATION = 0.25
+MIN_VALUE = 0.35
+# Below this share of colorful pixels the image counts as black/white/gray.
+MIN_COLORFUL_SHARE = 0.05
+
 
 def _brightness_squared(color):
     """Squared distance from black; larger is brighter. Avoids a square root."""
     return sum(channel * channel for channel in color)
 
 
+def _hsv(color):
+    """An (r, g, b) color as HSV, each part 0-1."""
+    return colorsys.rgb_to_hsv(*(channel / 255 for channel in color))
+
+
+def _is_colorful(pixel):
+    """True for pixels that may set the side color (see NEAR_WHITE and friends)."""
+    if min(pixel) >= NEAR_WHITE:
+        return False
+    _, saturation, value = _hsv(pixel)
+    return saturation >= MIN_SATURATION and value >= MIN_VALUE
+
+
+def _vividness(color):
+    """
+    Saturation weighted by brightness: HSV saturation x value squared, all 0-1.
+    Saturation keeps white, cream and gray low; squaring the value favors a
+    bright pink or orange over a dark red or navy of the same saturation.
+    """
+    _, saturation, value = _hsv(color)
+    return saturation * value * value
+
+
+def _main_colors(pixels, num_colors):
+    """Groups pixels into up to num_colors main colors with Pillow's median cut."""
+    # Quantize a 1-pixel-high strip of just these pixels.
+    sample = Image.new("RGB", (len(pixels), 1))
+    sample.putdata(pixels)
+    quantized = sample.quantize(colors=num_colors, method=Image.Quantize.MEDIANCUT)
+    palette = quantized.getpalette()
+    return [tuple(palette[index * 3:index * 3 + 3]) for _, index in quantized.getcolors()]
+
+
 def vibrant_color(img, num_colors=3):
     """
-    Returns the brightest of the image's main colors as an int (0xRRGGBB).
+    Returns the most colorful of the image's main colors as an int (0xRRGGBB).
 
-    Groups the non-dark pixels into a few main colors with Pillow's
-    median-cut quantizer, then picks the brightest group, like the previous
-    KMeans approach did, without needing scikit-learn or numpy.
+    Near-black pixels are always ignored. Of the rest, near-white, gray and
+    dark pixels are set aside too, the remaining colorful pixels are grouped
+    into a few main colors (Pillow median cut, no numpy or scikit-learn), and
+    the group with the highest _vividness() wins. If too few colorful pixels
+    are left (a black/white/gray image), the brightest main color of all
+    non-dark pixels is used instead, as before.
 
     Raises ValueError when the image has too few non-dark pixels.
     """
@@ -54,13 +100,11 @@ def vibrant_color(img, num_colors=3):
     if len(pixels) < num_colors:
         raise ValueError("Image does not contain enough distinct pixels")
 
-    # Quantize a 1-pixel-high strip of just the kept pixels.
-    sample = Image.new("RGB", (len(pixels), 1))
-    sample.putdata(pixels)
-    quantized = sample.quantize(colors=num_colors, method=Image.Quantize.MEDIANCUT)
-    palette = quantized.getpalette()
-    colors = [tuple(palette[index * 3:index * 3 + 3]) for _, index in quantized.getcolors()]
-    red, green, blue = max(colors, key=_brightness_squared)
+    colorful = [pixel for pixel in pixels if _is_colorful(pixel)]
+    if len(colorful) >= max(num_colors, MIN_COLORFUL_SHARE * len(pixels)):
+        red, green, blue = max(_main_colors(colorful, num_colors), key=_vividness)
+    else:
+        red, green, blue = max(_main_colors(pixels, num_colors), key=_brightness_squared)
     return (red << 16) | (green << 8) | blue
 
 
