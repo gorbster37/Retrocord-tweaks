@@ -1,19 +1,19 @@
 # Retrocord DX
 
-Forked from [Retrocord](https://github.com/zeroquinc/Retrocord) by zeroquinc, with substantial modifications.
-
 A Discord bot that follows a group of [RetroAchievements](https://retroachievements.org) players and posts what they unlock.
+
+Based on [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc) (see [Credits](#credits)). Compared with the original, Retrocord DX adds Game Finished posts and separate softcore and hardcore mastery posts, a RetroAchievements client that stays within API limits as the group grows, scans that catch up after a delay without posting twice, a daily overview at the time and timezone you choose, a Discord status that follows what the group is playing, and a lighter install that suits a Raspberry Pi.
 
 ## What it does
 
-- **Achievement posts.** Every 30 minutes (configurable) the bot checks each tracked user for new achievements and posts one embed per achievement: title, description, hardcore or softcore, the game and console, points and RetroPoints, how rare it is, and the user's progress in the game.
-- **Milestone posts.** When an achievement finishes a game (RetroAchievements' "beaten": every progression achievement plus a win condition), that achievement is posted as **Game Finished** with the mode and the user's finished-games count ("Hardcore • 7th game finished"), in silver. When an achievement completes a game, a gold **Hardcore Mastered** post (or **Game Mastered** for softcore) follows: which mastery this is for the user (their 12th, for example) and how many players have mastered the game in that mode. Milestone posts go to the mastery channel.
-- **Daily overview.** Once a day, at a time and timezone you choose, each user who earned something in the last 24 hours gets a summary: achievement and point totals, their most-played game of the day, and their top achievement.
-- **Rotating presence.** The bot's Discord status shows a game someone in the group played recently, for example `Playing Metroid Fusion (GBA) | User: Player1`. It changes every two hours by default, and avoids showing the same player twice in a row when it can.
+- **Achievement posts.** Every 30 minutes (configurable) the bot checks each tracked user for new achievements and posts one embed per achievement: title, description, hardcore or softcore, the game and console, points and RetroPoints, how rare it is, and the user's progress in the game. Footers show when it was earned in your timezone, for example "Dec 9, 2026 · 10:59 PM".
+- **Milestone posts.** When an achievement finishes a game (RetroAchievements' "beaten": every progression achievement plus a win condition), that achievement is posted as **Game Finished** with the mode and the user's finished-games count ("Hardcore • 7th game finished"), in silver. When an achievement completes a game, a gold **Hardcore Mastered** post (or **Game Mastered** for softcore) follows: which mastery this is for the user (their 12th, for example) and how many players have mastered the game in that mode. The counts cover the user's whole game list, however long it is. Milestone posts go to the mastery channel.
+- **Daily overview.** Once a day, at a time and timezone you choose, each user who earned something in the last 24 hours gets a summary: achievement and point totals, their most-played game of the day, and their top achievement. For a while after it starts, achievement scans wait so the overview has the API to itself.
+- **Rotating presence.** The bot's Discord status shows a game someone in the group played in the last few days, for example `Playing Metroid Fusion (GBA) | User: Player1`. It changes every two hours by default, and avoids showing the same player twice in a row when it can. Recent games are loaded when the bot starts, so the status is ready right away.
 
 ### What the posts look like
 
-Every regular achievement gets its own post, with the side color taken from the game's icon:
+Every regular achievement gets its own post. The side color is the most colorful main color in the game's icon, so a pink Kirby icon gets a pink bar rather than the white of its background:
 
 <img src="docs/images/achievement.png" alt="Achievement unlocked post" width="520">
 
@@ -33,7 +33,11 @@ Once a day, everyone who earned something gets a **Daily Overview**:
 
 The examples use real Kirby's Adventure data with a placeholder player.
 
-It paces its RetroAchievements requests so it stays within the API's limits, catches up on its own if a scan is delayed, and keeps its state in a few small JSON files (no database).
+### Under the hood
+
+- **Stays within RetroAchievements' limits.** Every request goes through one shared client that spaces requests out, retries brief network errors and server hiccups, and rests a key after a rate-limit response. An optional second API key can take over while the first one rests (see [Configuration](#configuration)). Achievement rarity data is cached for a day, so mastery posts don't fetch it again.
+- **Catches up without double posts.** If a scan runs late, the next one looks back far enough to cover the gap, and skips anything it already posted. If a Discord send fails partway through, the retry only sends what didn't go out.
+- **Light enough for a Raspberry Pi.** Embed colors are worked out with Pillow alone, image downloads run off the bot's main loop so Discord stays responsive, and its state lives in a few small JSON files (no database).
 
 ## Requirements
 
@@ -88,7 +92,7 @@ These steps put everything in one folder, `~/retrocord-dx`, with the code in `bo
    RETROCORD_CONFIG_DIR=~/retrocord-dx/config RETROCORD_DATA_DIR=~/retrocord-dx/data .venv/bin/python bot.py
    ```
 
-   It logs to the terminal and to `~/retrocord-dx/data/logs/`. With the default `TASK_START_DELAY`, the first achievement scan waits for the next `:00` or `:30`.
+   It logs to the terminal and to `~/retrocord-dx/data/logs/`. At startup it checks the three channels and logs any it can't find (`Channel not found for MASTERY_CHANNEL_ID ...`). With the default `TASK_START_DELAY`, the first achievement scan waits for the next `:00` or `:30`.
 
 To keep it running in the background, set it up as a service: see [Running on a Raspberry Pi](#running-on-a-raspberry-pi-systemd).
 
@@ -135,7 +139,7 @@ Embeds show a console emoji next to the game name. By default that's :video_game
 }
 ```
 
-Short names come from `utils/consoles.py` (for example "Game Boy Advance" is `gba` and "PlayStation 2" is `ps2`); consoles not listed there use their full name, lowercased. See `emoji_example.json`. If `emoji.json` is missing, the bot creates an empty one. If the file is broken, the bot logs a warning and leaves it as it is. Restart the bot after editing it.
+Short names come from `utils/consoles.py`, which covers 27 consoles across Nintendo, Sony, Sega and others (for example "Game Boy Advance" is `gba` and "PlayStation 2" is `ps2`); consoles not listed there use their full name, lowercased. See `emoji_example.json`. If `emoji.json` is missing, the bot creates an empty one. If the file is broken, the bot logs a warning and leaves it as it is. Restart the bot after editing it.
 
 ## Folders
 
@@ -250,6 +254,10 @@ RETROCORD_DATA_DIR=/tmp/retrocord-test/data \
 ```
 
 Run this from the code folder. The tests print plenty of log output; the summary at the end should say `OK`.
+
+## Credits
+
+Retrocord DX started as a copy of [Retrocord](https://github.com/zeroquinc/Retrocord), created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of the bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
 
 ## Development
 
