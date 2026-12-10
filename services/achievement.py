@@ -2,14 +2,10 @@
 and achievements-between endpoints return it."""
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from config.config import BASE_URL
 from utils.consoles import CONSOLE_NAME_MAP
-from utils.formatting import RA_DATETIME_FORMAT, format_points
-from utils.settings import optional_setting
-
-DAILY_OVERVIEW_TIMEZONE = optional_setting("DAILY_OVERVIEW_TIMEZONE", "America/New_York")
+from utils.formatting import RA_DATETIME_FORMAT, format_display_datetime, format_points
 
 
 class Achievement:
@@ -27,7 +23,7 @@ class Achievement:
         self.cumul_score = data.get('CumulScore', "N/A")
         # When it was earned, in UTC, as RetroAchievements sends it ("2026-09-07 12:10:00").
         self.date = data.get('Date', "N/A")
-        # The same moment for embed footers, in DAILY_OVERVIEW_TIMEZONE.
+        # The same moment for embed footers ("Dec 9, 2026 · 10:59 PM"), in DISPLAY_TIMEZONE.
         self.date_local = self.format_date(self.date) if self.date != "N/A" else "N/A"
         self.description = data.get('Description', "N/A")
         self.game_icon = f"{BASE_URL}{data.get('GameIcon', '')}"
@@ -45,13 +41,8 @@ class Achievement:
         self.url = f"{BASE_URL}/achievement/{self.achievement_id}" if self.achievement_id != "N/A" else "N/A"
 
     def format_date(self, date: str) -> str:
-        """Converts a UTC RetroAchievements timestamp to "dd/mm/yy HH:MM:SS" local time."""
-        return (
-            datetime.strptime(date, RA_DATETIME_FORMAT)
-            .replace(tzinfo=ZoneInfo("UTC"))
-            .astimezone(ZoneInfo(DAILY_OVERVIEW_TIMEZONE))
-            .strftime("%d/%m/%y %H:%M:%S")
-        )
+        """Converts a UTC RetroAchievements timestamp to the footer format (see format_display_datetime)."""
+        return format_display_datetime(datetime.strptime(date, RA_DATETIME_FORMAT))
 
     def remap_console_name(self) -> str:
         """Returns the console's short name ("GBA"), or the full name if it has none."""
