@@ -1,6 +1,6 @@
 # Retrocord DX
 
-Forked from [Retrocord](https://github.com/zeroquinc/Retrocord) by zeroquinc, with substantial modifications.
+Based on [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc), with substantial modifications. See [Credits and changes from Retrocord](#credits-and-changes-from-retrocord).
 
 A Discord bot that follows a group of [RetroAchievements](https://retroachievements.org) players and posts what they unlock.
 
@@ -250,6 +250,19 @@ RETROCORD_DATA_DIR=/tmp/retrocord-test/data \
 ```
 
 Run this from the code folder. The tests print plenty of log output; the summary at the end should say `OK`.
+
+## Credits and changes from Retrocord
+
+Retrocord DX started as a copy of [Retrocord](https://github.com/zeroquinc/Retrocord), created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of the bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
+
+What's different here, at a high level:
+
+- **More kinds of posts.** Finishing a game (RetroAchievements' "beaten") gets its own **Game Finished** post, and masteries are split into **Game Mastered** (softcore) and **Hardcore Mastered**, each with a running count for the player.
+- **More reliable scans.** One shared RetroAchievements client paces requests to stay within API limits, caches responses, and backs off after rate-limit errors. Delayed scans catch up on their own, a failed Discord send no longer causes repeat posts on the next scan, and achievements with the same title no longer overwrite each other.
+- **Lighter on a Raspberry Pi.** Embed colors use Pillow alone, so `numpy`, `scikit-learn` and `colorthief` are no longer needed. Image downloads run off the bot's main loop, and console emoji are loaded once at startup.
+- **Embed polish.** The side-bar color is the most colorful color in the game icon rather than the brightest (which was often white), and dates read like "Dec 9, 2026 · 10:59 PM" in a timezone you choose.
+- **Easier to run.** Settings and data can live in their own folders outside the code, channel settings are checked at startup, and the README covers setup, every setting, running as a systemd service and updating.
+- **Tests.** A unit test suite covers scanning, the API client and cache, milestones, posting safety and more.
 
 ## Development
 
