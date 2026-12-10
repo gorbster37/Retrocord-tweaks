@@ -70,6 +70,10 @@ DAILY_OVERVIEW_TIMEZONE = "America/New_York"
 DAILY_OVERVIEW_TIME = "00:00"
 DAILY_OVERVIEW_EXCLUSIVE_WINDOW_MINUTES = 30
 
+# Dates in embed footers ("Dec 9, 2026 · 10:59 PM") are shown in this timezone.
+# Optional: without it, DAILY_OVERVIEW_TIMEZONE is used.
+# DISPLAY_TIMEZONE = "America/New_York"
+
 # Image-color downloads use this timeout and fall back to a default color on error.
 EMBED_IMAGE_TIMEOUT_SECONDS = 5
 

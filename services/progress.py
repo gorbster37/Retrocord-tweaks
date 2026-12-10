@@ -2,12 +2,8 @@
 (API_GetUserCompletionProgress), used for the mastery count."""
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
-from utils.formatting import RA_ISO_DATETIME_FORMAT
-from utils.settings import optional_setting
-
-DAILY_OVERVIEW_TIMEZONE = optional_setting("DAILY_OVERVIEW_TIMEZONE", "America/New_York")
+from utils.formatting import RA_ISO_DATETIME_FORMAT, format_display_datetime
 
 
 class Progress:
@@ -56,11 +52,7 @@ class Result:
                 f"HighestAwardDate: {self.highest_award_date}")
 
     def format_date(self, date: str) -> str:
-        """Converts an ISO award timestamp to "dd/mm/yy at HH:MM:SS" local time (None stays None)."""
+        """Converts an ISO award timestamp to the footer format (see format_display_datetime); None stays None."""
         if date is None:
             return None
-        return (
-            datetime.strptime(date, RA_ISO_DATETIME_FORMAT)
-            .astimezone(ZoneInfo(DAILY_OVERVIEW_TIMEZONE))
-            .strftime("%d/%m/%y at %H:%M:%S")
-        )
+        return format_display_datetime(datetime.strptime(date, RA_ISO_DATETIME_FORMAT))
