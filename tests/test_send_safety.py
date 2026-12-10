@@ -7,7 +7,6 @@ from unittest import mock
 from services.achievement import Achievement
 from services.achievement_scan import AchievementScanState
 from services.game import Game
-from services.progress import Progress
 
 
 def preload_empty_emoji(test):
@@ -59,12 +58,6 @@ GAME = {
                              "DateEarnedHardcore": "2026-09-07 12:10:00"}},
 }
 
-PROGRESS = {"Count": 1, "Total": 1, "Results": [{
-    "GameID": 1,
-    "Title": "Test Game",
-    "HighestAwardKind": "mastered",
-    "HighestAwardDate": "2026-09-07T12:10:00+00:00",
-}]}
 
 
 class ProcessAchievementsSendTests(unittest.IsolatedAsyncioTestCase):
@@ -98,8 +91,8 @@ class ProcessAchievementsSendTests(unittest.IsolatedAsyncioTestCase):
                 user_url="https://example.invalid/user"))),
             mock.patch.object(module, "get_game_info_and_user_progress",
                               mock.AsyncMock(side_effect=lambda *a, **k: Game(GAME))),
-            mock.patch.object(module, "get_user_completion_progress",
-                              mock.AsyncMock(side_effect=lambda *a, **k: Progress(PROGRESS))),
+            mock.patch.object(module, "get_user_awards",
+                              mock.AsyncMock(return_value={"MasteryAwardsCount": 1}), create=True),
             mock.patch.object(module, "get_achievement_distribution",
                               mock.AsyncMock(return_value=distribution)),
             mock.patch.object(module, "get_discord_color", return_value=0),

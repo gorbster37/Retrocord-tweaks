@@ -9,7 +9,6 @@ loguru. Importing this module:
     logger, so library messages land in the same places.
 """
 
-import json
 import logging
 import sys
 from datetime import datetime
@@ -60,12 +59,6 @@ def switch_logger():
         create_logger()
     else:
         raise ValueError("Invalid log level")
-
-
-def log_json(json_obj, level='DEBUG'):
-    """Logs a JSON-serializable object, pretty-printed. (Currently unused.)"""
-    pretty_json = json.dumps(json_obj, indent=4)
-    logger.log(level, pretty_json)
 
 
 def setup_discord_logging():

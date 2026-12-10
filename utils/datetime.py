@@ -22,11 +22,6 @@ def get_rolling_epoch_range(timezone_name=DAILY_OVERVIEW_TIMEZONE, end_time=None
     return int(start.timestamp()), int(end.timestamp())
 
 
-def get_now_and_yesterday_epoch():
-    """Backward-compatible name for get_rolling_epoch_range(). (Currently unused.)"""
-    return get_rolling_epoch_range()
-
-
 def delay_until_next_interval(interval_type):
     """
     Seconds from now until the task's next aligned start, used when
@@ -47,13 +42,6 @@ def delay_until_next_interval(interval_type):
         if next_start < now:  # 23:xx rolled over to 00:00 today; move it to tomorrow
             next_start += timedelta(days=1)
     return round((next_start - now).total_seconds())
-
-
-def delay_until_next_midnight():
-    """Seconds from now until the next local midnight. (Currently unused.)"""
-    now = datetime.now()
-    next_midnight = datetime.combine(now + timedelta(days=1), datetime.min.time())
-    return round((next_midnight - now).total_seconds())
 
 
 def format_time_units(years, months, days, hours, minutes):

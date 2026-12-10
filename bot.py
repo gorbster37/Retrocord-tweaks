@@ -19,7 +19,6 @@ from config.config import token
 from utils.custom_logger import logger
 
 intents = discord.Intents.default()
-intents.message_content = True
 
 
 class RetrocordBot(commands.Bot):

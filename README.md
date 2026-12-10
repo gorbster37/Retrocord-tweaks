@@ -7,9 +7,31 @@ A Discord bot that follows a group of [RetroAchievements](https://retroachieveme
 ## What it does
 
 - **Achievement posts.** Every 30 minutes (configurable) the bot checks each tracked user for new achievements and posts one embed per achievement: title, description, hardcore or softcore, the game and console, points and RetroPoints, how rare it is, and the user's progress in the game.
-- **Mastery posts.** When an achievement completes a game in hardcore, a mastery embed goes to its own channel: which mastery this is for the user (their 12th, for example), how long it took, and how many players have mastered the game.
+- **Milestone posts.** When an achievement finishes a game (RetroAchievements' "beaten": every progression achievement plus a win condition), that achievement is posted as **Game Finished** with the mode and the user's finished-games count ("Hardcore • 7th game finished"), in silver. When an achievement completes a game, a gold **Hardcore Mastered** post (or **Game Mastered** for softcore) follows: which mastery this is for the user (their 12th, for example) and how many players have mastered the game in that mode. Milestone posts go to the mastery channel.
 - **Daily overview.** Once a day, at a time and timezone you choose, each user who earned something in the last 24 hours gets a summary: achievement and point totals, their most-played game of the day, and their top achievement.
 - **Rotating presence.** The bot's Discord status shows a game someone in the group played recently, for example `Playing Metroid Fusion (GBA) | User: Player1`. It changes every two hours by default, and avoids showing the same player twice in a row when it can.
+
+### What the posts look like
+
+Every regular achievement gets its own post, with the side color taken from the game's icon:
+
+<img src="docs/images/achievement.png" alt="Achievement unlocked post" width="520">
+
+The achievement that finishes a game (every progression achievement plus a win condition) is posted as **Game Finished** instead, in silver, with the mode and how many games the user has finished in it:
+
+<img src="docs/images/game-finished.png" alt="Game Finished post" width="520">
+
+Earning every achievement in a game adds a gold mastery post. Softcore masteries are **Game Mastered**; hardcore ones are **Hardcore Mastered** and keep their own count:
+
+<img src="docs/images/game-mastered.png" alt="Game Mastered post" width="520">
+
+<img src="docs/images/hardcore-mastered.png" alt="Hardcore Mastered post" width="520">
+
+Once a day, everyone who earned something gets a **Daily Overview**:
+
+<img src="docs/images/daily-overview.png" alt="Daily Overview post" width="520">
+
+The examples use real Kirby's Adventure data with a placeholder player.
 
 It paces its RetroAchievements requests so it stays within the API's limits, catches up on its own if a scan is delayed, and keeps its state in a few small JSON files (no database).
 
@@ -128,7 +150,7 @@ The data folder holds:
 |---|---|
 | `games.json` | Recently played games per user, for the presence. |
 | `image_cache.json` | The embed color picked for each image URL. |
-| `api_cache.json` | Achievement distributions (mastery rarity), kept for 24 hours. |
+| `api_cache.json` | Achievement distributions (mastery rarity, hardcore and softcore), kept for 24 hours. |
 | `logs/` | Log files, named after the day the bot was started. |
 
 All of these are created when needed and can be deleted while the bot is stopped; they are rebuilt.

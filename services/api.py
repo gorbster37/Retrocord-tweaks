@@ -17,22 +17,8 @@ from services.achievement import Achievement
 from services.api_cache import ApiCache
 from services.game import Game, UnlockDistribution
 from services.profile import Profile
-from services.progress import Progress
 from services.ra_client import RetroAchievementsClient
 from utils.custom_logger import logger
-
-# Most results the completion-progress endpoint returns per page.
-COMPLETION_PROGRESS_PAGE_SIZE = 500
-
-
-async def get_game_details(
-    client: RetroAchievementsClient, game_id: int, *, request_type: str
-) -> Game:
-    """A game's details and achievements, without user progress. (Currently unused.)"""
-    data = await client.get(
-        "API_GetGameExtended.php", {"i": game_id}, request_type=request_type
-    )
-    return Game(data)
 
 
 async def get_user_recent_achievements(
@@ -66,33 +52,6 @@ async def get_achievements_earned_between(
         request_type=request_type,
     )
     return [Achievement(item) for item in data]
-
-
-async def get_user_completion_progress(
-    client: RetroAchievementsClient, username: str, *, request_type: str
-) -> Progress:
-    """
-    The user's progress in every game they have played, fetched page by page
-    until all `Total` results are in (a single page would undercount masteries
-    for users with large libraries).
-    """
-    offset = 0
-    results = []
-    total = None
-    while total is None or offset < total:
-        data = await client.get(
-            "API_GetUserCompletionProgress.php",
-            {"u": username, "c": COMPLETION_PROGRESS_PAGE_SIZE, "o": offset},
-            request_type=request_type,
-        )
-        page = data.get("Results", [])
-        results.extend(page)
-        total = data.get("Total", len(results))
-        count = data.get("Count", len(page))
-        if not page or not count:
-            break
-        offset += count
-    return Progress({"Count": len(results), "Total": total or len(results), "Results": results})
 
 
 async def get_game_info_and_user_progress(
@@ -142,20 +101,39 @@ async def get_achievement_distribution(
     game_id: int,
     *,
     request_type: str,
+    hardcore: bool = True,
 ) -> UnlockDistribution:
     """
-    How many players unlocked how many of the game's achievements, in hardcore
-    (h=1), counting core achievements only (f=3). Used for the mastery
-    rarity line. Served from the 24-hour JSON cache when possible.
+    How many players unlocked how many of the game's achievements, counting
+    core achievements only (f=3). Used for the mastery rarity line. Served
+    from the 24-hour JSON cache when possible.
+
+    hardcore=True asks for hardcore unlocks (h=1). hardcore=False sends h=0,
+    which the API docs call "all unlocks" but which returns softcore unlocks
+    only (checked Dec 2026: 142 players at 60/60 with h=0, 720 with h=1).
     """
-    cached = cache.get_distribution(game_id)
+    cached = cache.get_distribution(game_id, hardcore=hardcore)
     if cached is not None:
         logger.debug("Using cached achievement distribution for game %s", game_id)
         return UnlockDistribution(cached)
     data = await client.get(
         "API_GetAchievementDistribution.php",
-        {"i": game_id, "h": "1", "f": "3"},
+        {"i": game_id, "h": "1" if hardcore else "0", "f": "3"},
         request_type=request_type,
     )
-    cache.set_distribution(game_id, data)
+    cache.set_distribution(game_id, data, hardcore=hardcore)
     return UnlockDistribution(data)
+
+
+async def get_user_awards(
+    client: RetroAchievementsClient, username: str, *, request_type: str
+) -> dict:
+    """
+    The user's site awards. Used for the totals in milestone posts:
+    MasteryAwardsCount (hardcore masteries), CompletionAwardsCount (softcore
+    masteries), BeatenHardcoreAwardsCount and BeatenSoftcoreAwardsCount
+    (finished games). The totals include awards the user hid on their profile.
+    """
+    return await client.get(
+        "API_GetUserAwards.php", {"u": username}, request_type=request_type
+    )

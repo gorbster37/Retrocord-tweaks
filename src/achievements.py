@@ -8,14 +8,21 @@ RETROACHIEVEMENTS_INTERVAL minutes. For each user, scan_user():
      fetches that user's recent achievements and drops ones already covered;
   2. if there are new ones: fetches the profile and, once per game, the
      game's details with the user's progress;
-  3. builds one achievement embed per new achievement;
-  4. for every game that is now at 100% hardcore, fetches completion progress
-     once (for the mastery count) and the game's unlock distribution (for
-     rarity, from the 24-hour cache when possible) and builds a mastery embed.
+  3. looks for milestones that this scan's unlocks caused (detect_milestones):
+     a game finished ("beaten" on RetroAchievements) or mastered, each in
+     hardcore or softcore. If there are any, fetches the user's award totals
+     once, for the "12th game finished" / "5th hardcore mastery" numbers;
+  4. builds one achievement embed per new achievement. The unlock that
+     finished a game gets a "Game Finished" embed in silver instead of the
+     normal one, with "Hardcore • 7th game finished" as its mode line;
+  5. for every mastery, fetches the game's unlock distribution for that mode
+     (rarity, from the 24-hour cache when possible) and builds a
+     "Game Mastered" / "Hardcore Mastered" embed in gold.
 
 Embeds are built in a worker thread because picking their color downloads an
 image. Once every user is scanned, posts are sent oldest first: achievements to
-the achievements channel, masteries to the mastery channel. Each sent post is
+the achievements channel, finished and mastery posts to the mastery channel
+(a finished post goes out before the mastery it comes with). Each sent post is
 recorded right away, so if a send fails, the next scan retries without
 re-sending what already went out. Scan markers move forward only when every
 post was sent.
@@ -32,7 +39,7 @@ from services.achievement_scan import AchievementScanState
 from services.api import (
     get_achievement_distribution,
     get_game_info_and_user_progress,
-    get_user_completion_progress,
+    get_user_awards,
     get_user_profile,
     get_user_recent_achievements,
 )
@@ -41,8 +48,21 @@ from services.ra_client import RetroAchievementsClient
 from utils.custom_logger import logger
 from utils.datetime import ordinal
 from utils.emoji import console_emoji
-from utils.formatting import RA_DATETIME_FORMAT, RA_ISO_DATETIME_FORMAT
+from utils.formatting import RA_DATETIME_FORMAT, format_display_datetime
 from utils.image import get_discord_color
+
+# Milestone posts use fixed colors; ordinary achievement posts take theirs
+# from the game icon.
+MASTERY_COLOR = 0xF5C542  # gold: every mastery, hardcore or softcore
+FINISHED_COLOR = 0xC7CED6  # silver: every finished game, hardcore or softcore
+
+# The award total (API_GetUserAwards) that numbers each kind of milestone.
+AWARD_TOTALS = {
+    ("mastered", True): "MasteryAwardsCount",
+    ("mastered", False): "CompletionAwardsCount",
+    ("finished", True): "BeatenHardcoreAwardsCount",
+    ("finished", False): "BeatenSoftcoreAwardsCount",
+}
 
 
 class PendingPost(NamedTuple):
@@ -52,9 +72,20 @@ class PendingPost(NamedTuple):
     sort_time: datetime
     user: str
     # Identifies the post to AchievementScanState so a retried scan skips it:
-    # ("achievement", achievement ID, date) or ("mastery", game ID).
+    # ("achievement", achievement ID, date) or ("mastery", game ID, mode).
     key: Hashable
     embed: discord.Embed
+
+
+class Milestone(NamedTuple):
+    """A game finished or mastered by one of this scan's unlocks."""
+
+    kind: str  # "finished" or "mastered"
+    hardcore: bool
+    game_id: int
+    achievement_id: int
+    # When the unlock happened (UTC), as the new achievement reports it.
+    earned_at: datetime
 
 
 class AchievementStats(NamedTuple):
@@ -136,32 +167,101 @@ async def scan_user(user, client, scan_state, api_cache, achievement_posts, mast
     games, achievements_by_game = await fetch_games_for_achievements(
         user, new_achievements, client
     )
-    completed_games = []
+    milestones = []
     for game_id, game_achievements in achievements_by_game.items():
-        game = games[game_id]
-        await process_game_achievements(
-            game, user, game_achievements, profile, achievement_posts
-        )
-        if game.is_completed():
-            completed_games.append(game)
+        milestones.extend(detect_milestones(games[game_id], game_achievements))
+    numbers = {}
+    if milestones:
+        # One awards fetch numbers every milestone in this scan.
+        awards = await get_user_awards(client, user, request_type="achievement")
+        numbers = number_milestones(milestones, awards)
 
-    if completed_games:
-        # One completion-progress fetch serves every mastery in this scan.
-        progress = await get_user_completion_progress(
-            client, user, request_type="achievement"
+    finishes = {
+        (milestone.game_id, milestone.achievement_id): milestone
+        for milestone in milestones
+        if milestone.kind == "finished"
+    }
+    for game_id, game_achievements in achievements_by_game.items():
+        await process_game_achievements(
+            games[game_id], user, game_achievements, profile,
+            achievement_posts, mastery_posts, finishes, numbers,
         )
-        for mastery_index, game in enumerate(completed_games):
+    for milestone in milestones:
+        if milestone.kind == "mastered":
             await process_game_mastery(
-                game,
-                user,
-                profile,
-                mastery_posts,
-                mastery_index,
-                progress,
-                client,
-                api_cache,
+                milestone, games[milestone.game_id], user, profile,
+                mastery_posts, numbers.get(milestone), client, api_cache,
             )
     return started_at
+
+
+def detect_milestones(game, new_achievements) -> list:
+    """
+    The milestones (Milestone) that this scan's new unlocks in one game caused:
+    a finish and/or a mastery, each in hardcore or softcore.
+
+    The game data says which unlock finished or mastered the game in each mode
+    (Game.finishing_unlock / mastery_unlock); it only counts if that unlock is
+    one of the new ones. So a hardcore replay of a game finished in softcore
+    last week doesn't post the softcore milestones again. A hardcore finish or
+    mastery is reported instead of (not as well as) the softcore one.
+    """
+    milestones = []
+    for kind, find_unlock in (("finished", game.finishing_unlock), ("mastered", game.mastery_unlock)):
+        for hardcore in (True, False):
+            unlock = find_unlock(hardcore=hardcore)
+            new_achievement = unlock and _new_unlock(game, unlock, hardcore, new_achievements)
+            if new_achievement:
+                milestones.append(Milestone(
+                    kind, hardcore, game.id, unlock.achievement_id,
+                    datetime.strptime(new_achievement.date, RA_DATETIME_FORMAT),
+                ))
+                break
+    return milestones
+
+
+def _new_unlock(game, unlock, hardcore, new_achievements):
+    """
+    The new achievement that is this unlock, or None if the unlock is older.
+
+    A hardcore unlock is new if the achievement came in as hardcore. A
+    softcore unlock is new if it came in as softcore, or as hardcore with no
+    earlier softcore unlock (then both unlock dates are the same).
+    """
+    matches = [
+        achievement for achievement in new_achievements
+        if str(achievement.achievement_id) == str(unlock.achievement_id)
+    ]
+    for achievement in matches:
+        if hardcore and achievement.mode == "Hardcore":
+            return achievement
+        if not hardcore and (
+            achievement.mode == "Softcore"
+            or game.unlock_dates_match(unlock.achievement_id)
+        ):
+            return achievement
+    return None
+
+
+def number_milestones(milestones, awards) -> dict:
+    """
+    {milestone: its number for the user}, for "12th game finished" and the like.
+
+    The award totals already include this scan's milestones, so the latest
+    one of each kind gets the total and earlier ones count down from it. A
+    total the API didn't send leaves the number out (None).
+    """
+    numbers = {}
+    for (kind, hardcore), field in AWARD_TOTALS.items():
+        group = sorted(
+            (m for m in milestones if m.kind == kind and m.hardcore == hardcore),
+            key=lambda m: m.earned_at,
+        )
+        total = awards.get(field) if isinstance(awards, dict) else None
+        for position, milestone in enumerate(group):
+            later = len(group) - 1 - position
+            numbers[milestone] = total - later if isinstance(total, int) and total - later > 0 else None
+    return numbers
 
 
 async def fetch_games_for_achievements(user, achievements, client):
@@ -192,76 +292,115 @@ async def fetch_games_for_achievements(user, achievements, client):
     return games, achievements_by_game
 
 
-async def process_game_achievements(game, user, achievements, profile, achievement_posts):
-    """Builds a post for each new achievement in one game, oldest first."""
+async def process_game_achievements(
+    game, user, achievements, profile, achievement_posts,
+    mastery_posts=None, finishes=None, numbers=None,
+):
+    """
+    Builds a post for each new achievement in one game, oldest first.
+
+    The unlock that finished the game (in finishes, keyed by game and
+    achievement ID) gets a finished embed instead, which goes to the mastery
+    channel.
+    """
+    finishes = finishes or {}
+    numbers = numbers or {}
     achievements.sort(key=lambda achievement: datetime.strptime(achievement.date, RA_DATETIME_FORMAT))
     for position, achievement in enumerate(achievements, start=1):
+        finish = finishes.get((game.id, _as_int(achievement.achievement_id)))
+        if finish and finish.earned_at != datetime.strptime(achievement.date, RA_DATETIME_FORMAT):
+            finish = None
         # Building an embed downloads an image for its color: keep that off
         # the event loop so Discord heartbeats and other tasks keep running.
         embed = await asyncio.to_thread(
-            create_achievement_embed, game, user, achievement, profile, position, len(achievements)
+            create_achievement_embed, game, user, achievement, profile, position, len(achievements),
+            finish and FinishedInfo(finish.hardcore, numbers.get(finish)),
         )
         key = ("achievement", achievement.achievement_id, achievement.date)
         earned_at = datetime.strptime(achievement.date, RA_DATETIME_FORMAT)
-        achievement_posts.append(PendingPost(earned_at, user, key, embed))
+        if finish:
+            logger.info(f"{user} has finished {game.title} ({'hardcore' if finish.hardcore else 'softcore'})!")
+        posts = mastery_posts if finish and mastery_posts is not None else achievement_posts
+        posts.append(PendingPost(earned_at, user, key, embed))
 
 
-async def process_game_mastery(
-    game,
-    user,
-    profile,
-    mastery_posts,
-    mastery_index,
-    progress,
-    client,
-    api_cache,
-):
-    """
-    Builds the mastery post for one game.
+def _as_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return value
 
-    progress already counts every mastery in this scan, so the scan's first
-    mastery (mastery_index 0) is numbered with the full count and each later
-    one with one less. Nothing is posted if the game is missing from progress.
-    """
+
+async def process_game_mastery(milestone, game, user, profile, mastery_posts, number, client, api_cache):
+    """Builds the mastery post (hardcore or softcore) for one game."""
+    hardcore = milestone.hardcore
     unlock_distribution = await get_achievement_distribution(
-        client, api_cache, game.id, request_type="achievement"
+        client, api_cache, game.id, request_type="achievement", hardcore=hardcore
     )
-    highest_unlock = unlock_distribution.get_highest_unlock()
-    mastered_count = ordinal(int(progress.count_mastered()) - mastery_index)
-    mastery_time = game.days_since_last_achievement()
+    mastered_by = unlock_distribution.get_highest_unlock()
+    total_players = game.total_players_hardcore if hardcore else game.total_players_softcore
     mastery_percentage = (
-        round((highest_unlock / game.total_players_hardcore) * 100, 2)
-        if highest_unlock is not None and game.total_players_hardcore
+        round((mastered_by / total_players) * 100, 2)
+        if mastered_by is not None and isinstance(total_players, int) and total_players
         else 0
     )
-    if game_progress := next(
-        (result for result in progress.results if result.game_id == game.id),
-        None,
-    ):
-        logger.info(f"{user} has mastered {game.title}! {game.total_achievements} achievements have been earned in {mastery_time}! {highest_unlock} out of {game.total_players_hardcore} players have mastered the game! ({mastery_percentage}%)")
-        mastery_embed = await asyncio.to_thread(
-            create_mastery_embed, game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage
-        )
-        key = ("mastery", game.id)
-        mastered_at = datetime.strptime(game_progress.highest_award_date, RA_ISO_DATETIME_FORMAT)
-        mastery_posts.append(PendingPost(mastered_at, user, key, mastery_embed))
+    mastery_time = game.days_since_last_achievement(hardcore)
+    mode = "hardcore" if hardcore else "softcore"
+    logger.info(f"{user} has mastered {game.title} ({mode})! {game.total_achievements} achievements have been earned in {mastery_time}! {mastered_by} out of {total_players} players have mastered the game! ({mastery_percentage}%)")
+    mastery_embed = await asyncio.to_thread(
+        create_mastery_embed, game, user, profile,
+        MasteryInfo(hardcore, number, mastered_by, total_players, mastery_percentage, milestone.earned_at),
+    )
+    key = ("mastery", game.id, mode)
+    mastery_posts.append(PendingPost(milestone.earned_at, user, key, mastery_embed))
 
 
 # --- Embeds -------------------------------------------------------------------
 # These run in a worker thread (get_discord_color may download an image).
 
 
-def create_achievement_embed(game, user, achievement, profile, current, total):
+class FinishedInfo(NamedTuple):
+    """Turns an achievement embed into a finished embed."""
+
+    hardcore: bool
+    # The user's finished-games total in this mode, with this game (None if unknown).
+    number: object
+
+
+class MasteryInfo(NamedTuple):
+    """What a mastery embed shows besides the game itself."""
+
+    hardcore: bool
+    number: object  # the user's mastery total in this mode, or None
+    mastered_by: object
+    total_players: object
+    percentage: float
+    earned_at: datetime  # UTC
+
+
+FINISHED_HEADER = "Game Finished"
+
+
+def finished_line(finished: FinishedInfo) -> str:
+    """The mode and count line: "Hardcore • 7th game finished" ("Hardcore" when the total is unknown)."""
+    mode = "Hardcore" if finished.hardcore else "Softcore"
+    return f"{mode} • {ordinal(finished.number)} game finished" if finished.number else mode
+
+
+def create_achievement_embed(game, user, achievement, profile, current, total, finished=None):
     """
     Builds an achievement embed in the style set by ACHIEVEMENT_EMBED_STYLE.
 
     current and total: this is the current-th of total new achievements in
     this game in this scan (needed for the progress count, see achievement_stats).
+    finished (FinishedInfo): this unlock finished the game, so the embed
+    gets the "Game Finished" header, a "Hardcore • 7th game finished" line
+    and the silver color.
     """
     if ACHIEVEMENT_EMBED_STYLE == 1:
-        return create_achievement_embed_v1(game, user, achievement, profile, current, total)
+        return create_achievement_embed_v1(game, user, achievement, profile, current, total, finished)
     elif ACHIEVEMENT_EMBED_STYLE == 2:
-        return create_achievement_embed_v2(game, user, achievement, profile, current, total)
+        return create_achievement_embed_v2(game, user, achievement, profile, current, total, finished)
     else:
         raise ValueError("Invalid ACHIEVEMENT_EMBED configuration value")
 
@@ -285,16 +424,18 @@ def achievement_stats(game, achievement, current, total) -> AchievementStats:
     return AchievementStats(completion, percentage, unlocked_by, unlock_percentage)
 
 
-def create_achievement_embed_v1(game, user, achievement, profile, current, total):
+def create_achievement_embed_v1(game, user, achievement, profile, current, total, finished=None):
     """Style 1: game link and unlock count in the description; achievement, points and completion fields."""
     stats = achievement_stats(game, achievement, current, total)
-    color = get_discord_color(achievement.game_icon)
+    color = FINISHED_COLOR if finished else get_discord_color(achievement.game_icon)
     emoji = console_emoji(game.remap_console_name())
+    count_line = f"**{finished_line(finished)}**\n\n" if finished else ""
 
     embed = discord.Embed(
         description=(
             f"**[{achievement.game_title}]({achievement.game_url})** "
             f"{emoji}\n\n"
+            f"{count_line}"
             f"{achievement.description}\n\n"
             f"Unlocked by **{stats.unlocked_by}** out of "
             f"**{game.total_players_hardcore}** players (**{stats.unlock_percentage:.2f}%**)"
@@ -315,15 +456,19 @@ def create_achievement_embed_v1(game, user, achievement, profile, current, total
     embed.set_image(url=DISCORD_IMAGE)
     embed.set_thumbnail(url=achievement.badge_url)
     embed.set_footer(text=f"{user} • {achievement.date_local}", icon_url=profile.user_pic_unique)
-    embed.set_author(name=f"{achievement.mode} Achievement Unlocked", icon_url=achievement.game_icon)
+    author = FINISHED_HEADER if finished else f"{achievement.mode} Achievement Unlocked"
+    embed.set_author(name=author, icon_url=achievement.game_icon)
     return embed
 
 
-def create_achievement_embed_v2(game, user, achievement, profile, current, total):
+def create_achievement_embed_v2(game, user, achievement, profile, current, total, finished=None):
     """Style 2 (the default): achievement title on top; unlock ratio, points and progress fields."""
     stats = achievement_stats(game, achievement, current, total)
-    color = get_discord_color(achievement.game_icon)
+    color = FINISHED_COLOR if finished else get_discord_color(achievement.game_icon)
     emoji = console_emoji(game.remap_console_name())
+    # "Softcore", or for a finish "Softcore • 12th game finished" (the mode
+    # of the finish, which the header doesn't say).
+    mode_line = finished_line(finished) if finished else achievement.mode
 
     # Missable achievements are marked with "(m)".
     achievement_title = (
@@ -336,7 +481,7 @@ def create_achievement_embed_v2(game, user, achievement, profile, current, total
         title=achievement_title,
         description=(
             f"{achievement.description}\n\n"
-            f"{achievement.mode}\n"
+            f"{mode_line}\n"
             f"**[{achievement.game_title}]({achievement.game_url})** "
             f"{emoji}\n\n"
         ),
@@ -350,34 +495,40 @@ def create_achievement_embed_v2(game, user, achievement, profile, current, total
     embed.set_image(url=DISCORD_IMAGE)
     embed.set_thumbnail(url=achievement.badge_url)
     embed.set_footer(text=f"{user} • {achievement.date_local}", icon_url=profile.user_pic_unique)
-    embed.set_author(name="Achievement unlocked", icon_url=achievement.game_icon)
+    embed.set_author(name=FINISHED_HEADER if finished else "Achievement unlocked", icon_url=achievement.game_icon)
     return embed
 
 
-def create_mastery_embed(game, user, profile, game_progress, mastered_count, mastery_time, highest_unlock, mastery_percentage):
-    """The mastery embed: which mastery this is for the user, how long it took, and how rare it is."""
-    color = get_discord_color(game.image_icon)
+def create_mastery_embed(game, user, profile, mastery: MasteryInfo):
+    """
+    The mastery embed, in gold: "Hardcore Mastered" or (softcore) "Game
+    Mastered", which mastery this is for the user, and how rare it is in that
+    mode. (How long it took is only logged.)
+    """
     emoji = console_emoji(game.remap_console_name())
+    count_line = ""
+    if mastery.number:
+        kind = "hardcore mastery" if mastery.hardcore else "mastery"
+        count_line = f"This is [{user}]({profile.user_url})'s **{ordinal(mastery.number)}** {kind}!\n\n"
 
     embed = discord.Embed(
         description=(
             f"**[{game.title}]({game.url})** "
             f"{emoji}\n\n"
-            f"This is [{user}]({profile.user_url})'s **{mastered_count}** mastery!\n\n"
-            f"Mastered in {mastery_time}\n\n"
-            f"Mastered by {highest_unlock} out of {game.total_players_hardcore} players "
-            f"({mastery_percentage}%)"
+            f"{count_line}"
+            f"Mastered by {mastery.mastered_by} out of {mastery.total_players} players "
+            f"({mastery.percentage}%)"
         ),
-        color=color
+        color=MASTERY_COLOR
     )
 
     embed.set_footer(
-        text=f"{user} • Mastery achieved on {game_progress.highest_award_date_format}",
+        text=f"{user} • Mastery achieved on {format_display_datetime(mastery.earned_at)}",
         icon_url=profile.user_pic_unique
     )
     embed.add_field(name="Achievements", value=f"{game.total_achievements}", inline=True)
     embed.add_field(name="Points", value=f"{game.total_points} ({game.calculate_total_true_ratio()})", inline=True)
-    embed.set_author(name="Game Mastered", icon_url=game.image_icon)
+    embed.set_author(name="Hardcore Mastered" if mastery.hardcore else "Game Mastered", icon_url=game.image_icon)
     embed.set_image(url=DISCORD_IMAGE)
     embed.set_thumbnail(url=game.image_icon)
 
