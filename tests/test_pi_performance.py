@@ -44,7 +44,7 @@ class ColorTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_picks_the_brightest_main_color_and_ignores_dark_background(self):
+    def test_picks_the_main_color_and_ignores_dark_background(self):
         from utils import image as module
 
         with mock.patch.object(module.requests, "get", return_value=FakeResponse(png_bytes(bright_red_on_dark()))):
