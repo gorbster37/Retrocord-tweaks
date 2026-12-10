@@ -257,8 +257,12 @@ Retrocord DX started as a copy of [Retrocord](https://github.com/zeroquinc/Retro
 
 What's different here, at a high level:
 
-- **More kinds of posts.** Finishing a game (RetroAchievements' "beaten") gets its own **Game Finished** post, and masteries are split into **Game Mastered** (softcore) and **Hardcore Mastered**, each with a running count for the player.
-- **More reliable scans.** One shared RetroAchievements client paces requests to stay within API limits, caches responses, and backs off after rate-limit errors. Delayed scans catch up on their own, a failed Discord send no longer causes repeat posts on the next scan, and achievements with the same title no longer overwrite each other.
+- **More kinds of posts.** Finishing a game (RetroAchievements' "beaten") gets its own **Game Finished** post, and masteries are split into **Game Mastered** (softcore) and **Hardcore Mastered**, each with a running count for the player. Mastery counts now look at a player's whole game list, not just their first 100 games.
+- **A gentler RetroAchievements client, built for a bigger group.** All requests go through one shared client that spaces them out, retries brief network errors, and backs off after a rate-limit response, with an optional second API key to fall back on. Scans run every 30 minutes by default (Retrocord's example used 5), and achievement rarity data is cached for a day.
+- **More reliable scans.** If a scan is delayed, the next one looks back far enough to catch up, without posting anything twice. A failed Discord send no longer causes repeat posts on the next scan, and achievements with the same title no longer overwrite each other.
+- **Daily overview on your schedule.** It runs at a time and in a timezone you choose (Retrocord used midnight and Amsterdam time), covers the last 24 hours, and gets the API to itself for a while after it starts so achievement scans don't compete with it.
+- **A livelier Discord status.** Instead of picking from every game the bot has ever seen, it shows a game someone in the group played in the last few days, names the player, and avoids showing the same player twice in a row. The list is loaded when the bot starts.
+- **More console names.** NES, SNES, Famicom, Virtual Boy, Wii, Wii U and Sega consoles get short names in posts.
 - **Lighter on a Raspberry Pi.** Embed colors use Pillow alone, so `numpy`, `scikit-learn` and `colorthief` are no longer needed. Image downloads run off the bot's main loop, and console emoji are loaded once at startup.
 - **Embed polish.** The side-bar color is the most colorful color in the game icon rather than the brightest (which was often white), and dates read like "Dec 9, 2026 · 10:59 PM" in a timezone you choose.
 - **Easier to run.** Settings and data can live in their own folders outside the code, channel settings are checked at startup, and the README covers setup, every setting, running as a systemd service and updating.
