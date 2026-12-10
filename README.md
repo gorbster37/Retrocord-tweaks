@@ -37,13 +37,24 @@ It paces its RetroAchievements requests so it stays within the API's limits, cat
 
 ## Requirements
 
-- Python 3.9 or newer. The bot runs on Python 3.11 (Raspberry Pi OS).
+- Python 3.9 to 3.12 (see [Platforms](#platforms)).
 - A RetroAchievements account and its Web API key (on retroachievements.org: Settings, then Keys).
 - A Discord bot application ([Discord Developer Portal](https://discord.com/developers/applications)):
   - Under **Bot**, copy the token and turn on **Message Content Intent**. The bot asks for this intent at startup and can't connect without it.
   - Invite the bot to your server with the `bot` scope and these permissions in the channels it posts to: View Channels, Send Messages, Embed Links, and Use External Emojis (for console emoji).
 
 The Python packages are listed in `requirements.txt`.
+
+### Platforms
+
+| Platform | Status |
+|---|---|
+| Raspberry Pi OS (Raspberry Pi 5), Python 3.11 | **Tested.** This is where the bot runs day to day. |
+| Other Linux distributions | Should work, not tested. The setup steps and the [systemd service](#running-on-a-raspberry-pi-systemd) apply as written. |
+| macOS | Should work, not tested. The setup steps apply as written; to run it in the background you'd use launchd instead of systemd. |
+| Windows | Should work, not tested. Two differences: install the `tzdata` package as well (`pip install tzdata`), because Windows has no built-in timezone database; and use `.venv\Scripts\python` instead of `.venv/bin/python`. Set `RETROCORD_CONFIG_DIR` and `RETROCORD_DATA_DIR` with `set` (cmd) or `$env:` (PowerShell) before starting the bot. |
+
+**Python version:** use 3.9 to 3.12. The pinned packages don't support Python 3.13 or newer: discord.py 2.3.2 imports `audioop`, which 3.13 removed, and Pillow 10.3.0 has no prebuilt packages for 3.13. On a system whose Python is newer, install 3.12 alongside it (for example with `pyenv` or `uv`) and create the virtual environment with that.
 
 ## Setup
 
