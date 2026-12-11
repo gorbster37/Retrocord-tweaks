@@ -2,7 +2,7 @@
 
 A Discord bot that follows a group of [RetroAchievements](https://retroachievements.org) players and posts what they unlock.
 
-Retrocord DX is a fork of [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc), developed independently (see [Credits](#credits)). Compared with the original, Retrocord DX adds Game Finished posts and separate softcore and hardcore mastery posts, a RetroAchievements client that stays within API limits as the group grows, scans that catch up after a delay without posting twice, a daily overview at the time and timezone you choose, a Discord status that follows what the group is playing, and a lighter install that suits a Raspberry Pi.
+Retrocord DX is a fork of [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc), developed independently. Compared with the original, Retrocord DX adds Game Finished posts and separate softcore and hardcore mastery posts, a RetroAchievements client that stays within API limits as the group grows, scans that catch up after a delay without posting twice, a daily overview at the time and timezone you choose, a Discord status that follows what the group is playing, and a lighter install that suits a Raspberry Pi.
 
 ## What it does
 
@@ -255,18 +255,12 @@ RETROCORD_DATA_DIR=/tmp/retrocord-test/data \
 
 Run this from the code folder. The tests print plenty of log output; the summary at the end should say `OK`.
 
-## Credits
-
-[Retrocord](https://github.com/zeroquinc/Retrocord) was created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of this bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
-
-**Modification notice:** Modified substantially since February 8, 2026. This fork began as small tweaks to Retrocord (it was named Retrocord-tweaks until December 2026) and grew into Retrocord DX. Its commit history holds both zeroquinc's original work and every change made here since. Changes made here aren't sent back to Retrocord, and Retrocord's own updates (none since February 2025) aren't brought in automatically.
-
 ## Development
 
 I'm a software engineer with 7+ years of experience in the field. Retrocord DX is a side project: a bot I run for my friends on Discord.
 
 The project is developed with AI assistance from [Claude Code](https://claude.com/claude-code). I review and test every change before it's merged.
 
-## License
+## License and credits
 
-Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+Retrocord DX is based on [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc), and modified substantially since February 8, 2026. Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
