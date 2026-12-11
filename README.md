@@ -2,7 +2,7 @@
 
 A Discord bot that follows a group of [RetroAchievements](https://retroachievements.org) players and posts what they unlock.
 
-Based on [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc) (see [Credits](#credits)). Compared with the original, Retrocord DX adds Game Finished posts and separate softcore and hardcore mastery posts, a RetroAchievements client that stays within API limits as the group grows, scans that catch up after a delay without posting twice, a daily overview at the time and timezone you choose, a Discord status that follows what the group is playing, and a lighter install that suits a Raspberry Pi.
+A fork of [Retrocord](https://github.com/zeroquinc/Retrocord) by [zeroquinc](https://github.com/zeroquinc) (see [Credits](#credits)). Compared with the original, Retrocord DX adds Game Finished posts and separate softcore and hardcore mastery posts, a RetroAchievements client that stays within API limits as the group grows, scans that catch up after a delay without posting twice, a daily overview at the time and timezone you choose, a Discord status that follows what the group is playing, and a lighter install that suits a Raspberry Pi.
 
 ## What it does
 
@@ -68,7 +68,7 @@ These steps put everything in one folder, `~/retrocord-dx`, with the code in `bo
 
    ```sh
    mkdir -p ~/retrocord-dx && cd ~/retrocord-dx
-   git clone https://github.com/gorbster37/retrocord-dx.git bot
+   git clone https://github.com/gorbster37/Retrocord-tweaks.git bot
    python3 -m venv bot/.venv
    bot/.venv/bin/pip install -r bot/requirements.txt
    ```
@@ -257,9 +257,9 @@ Run this from the code folder. The tests print plenty of log output; the summary
 
 ## Credits
 
-Retrocord DX started as a copy of [Retrocord](https://github.com/zeroquinc/Retrocord), created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of the bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
+Retrocord DX is a fork of [Retrocord](https://github.com/zeroquinc/Retrocord), created by [zeroquinc](https://github.com/zeroquinc). The core idea and much of the bot come from their work: tracking RetroAchievements players, the achievement and mastery embeds, the daily overview, the rotating Discord presence, console emoji and the overall code layout. Thank you, zeroquinc, for building it and releasing it under the GPL.
 
-**Modification notice:** Modified substantially since February 8, 2026. The changes began as small tweaks in a fork, [Retrocord-tweaks](https://github.com/gorbster37/Retrocord-tweaks). As they grew into a much larger rework, the fork was outgrowing its original purpose, so on December 9, 2026 the code moved to this repository as Retrocord DX, and the fork was archived. Changes up to that date are recorded in Retrocord-tweaks; later changes are recorded in this repository's commit history.
+**Modification notice:** Modified substantially since February 8, 2026, in this fork, which began as small tweaks to Retrocord and grew into Retrocord DX. Every change since then is in this repository's commit history.
 
 ## Development
 
