@@ -68,7 +68,7 @@ These steps put everything in one folder, `~/retrocord-dx`, with the code in `bo
 
    ```sh
    mkdir -p ~/retrocord-dx && cd ~/retrocord-dx
-   git clone https://github.com/gorbster37/Retrocord-tweaks.git bot
+   git clone https://github.com/gorbster37/retrocord-dx.git bot
    python3 -m venv bot/.venv
    bot/.venv/bin/pip install -r bot/requirements.txt
    ```
